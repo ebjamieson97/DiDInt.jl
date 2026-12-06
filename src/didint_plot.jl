@@ -15,11 +15,11 @@
 """
     didint_plot(
                 outcome::Union{AbstractString, Symbol},
-                state::Union{AbstractString, Symbol},
+                region::Union{AbstractString, Symbol},
                 time::Union{AbstractString, Symbol},
                 data::DataFrame;
                 gvar::Union{AbstractString, Symbol, Nothing} = nothing,
-                treated_states::Union{T, Vector{T}} where T <: Union{AbstractString, Number, Nothing} = nothing,
+                treated_regions::Union{T, Vector{T}} where T <: Union{AbstractString, Number, Nothing} = nothing,
                 treatment_times::Union{T, Vector{T}} where T <: Union{AbstractString, Number, Date, Nothing} = nothing,
                 date_format::Union{AbstractString, Nothing} = nothing,
                 covariates::Union{T, Vector{T}} where T <: Union{AbstractString, Symbol, Nothing} = nothing,
@@ -42,29 +42,29 @@ CairoMakie is loaded.
 
 # Details
 `didint_plot()` prepares the data for five kinds of plots (the `plot_type` argument), all from the first-stage
-estimates `λ(s,t)` of Karim & Webb (2025, eq. 45), the mean of the outcome for each state and period, adjusted for
-covariates as each `ccc` option specifies and estimated on all states as in `didint()`:
+estimates `λ(s,t)` of Karim & Webb (2025, eq. 45), the mean of the outcome for each region and period, adjusted for
+covariates as each `ccc` option specifies and estimated on all regions as in `didint()`:
 
-- `"conditional"`: conditional parallel trends, the `λ(s,t)` of every state and period under every `ccc` option
+- `"conditional"`: conditional parallel trends, the `λ(s,t)` of every region and period under every `ccc` option
   except `"int"`.
-- `"conditional2"`: for each treated state, the change in `λ` of that state and of its control states since the
-  period before the treated state's treatment (the pre-treatment period). These are the differences from which
+- `"conditional2"`: for each treated region, the change in `λ` of that region and of its control regions since the
+  period before the treated region's treatment (the pre-treatment period). These are the differences from which
   `didint()` computes its estimates.
 - `"integrated"`: integrated parallel trends (`ccc = "int"`), the diagnostic of Karim & Webb (2025, eqs. 36-38). The
-  outcome is regressed on the covariates separately in every state-period cell. For each treated state, the change
-  from one period to the next in the predicted outcome is computed for that state and for its control states, all
-  evaluated at the treated state's covariate means in the later period.
-- `"integrated2"`: the same changes measured from the pre-treatment period of the treated state, which are the
+  outcome is regressed on the covariates separately in every region-period cell. For each treated region, the change
+  from one period to the next in the predicted outcome is computed for that region and for its control regions, all
+  evaluated at the treated region's covariate means in the later period.
+- `"integrated2"`: the same changes measured from the pre-treatment period of the treated region, which are the
   integrated differences from which `didint()` computes its estimates under `ccc = "int"`.
-- `"event"`: event study, the `λ(s,t)` of the treated states averaged by period relative to treatment, for each
+- `"event"`: event study, the `λ(s,t)` of the treated regions averaged by period relative to treatment, for each
   `ccc` option.
 
-In `"conditional2"` and `"integrated2"`, the change of a treated state minus the average change of its control
-states is its ATT in a treated period, and a placebo estimate in a period before treatment.
+In `"conditional2"` and `"integrated2"`, the change of a treated region minus the average change of its control
+regions is its ATT in a treated period, and a placebo estimate in a period before treatment.
 
-The arguments `treated_states` and `treatment_times` should be entered such that the first element in
-`treated_states` refers to the state treated at the date entered as the first element in `treatment_times`,
-the second element in `treated_states` refers to the state treated at the date entered as the second element
+The arguments `treated_regions` and `treatment_times` should be entered such that the first element in
+`treated_regions` refers to the region treated at the date entered as the first element in `treatment_times`,
+the second element in `treated_regions` refers to the region treated at the date entered as the second element
 in `treatment_times`, and so on.
 
 # Parameters
@@ -72,8 +72,8 @@ in `treatment_times`, and so on.
 ## Required Parameters
 - `outcome::Union{AbstractString, Symbol}`
     Input the name of the column which identifies the outcome of interest.
-- `state::Union{AbstractString, Symbol}`
-    Input the name of the column which identifies the state membership of the observation.
+- `region::Union{AbstractString, Symbol}`
+    Input the name of the column which identifies the region membership of the observation.
 - `time::Union{AbstractString, Symbol}`
     Input the name of the column which identifies the date of the observation.
 - `data::DataFrame`
@@ -81,22 +81,22 @@ in `treatment_times`, and so on.
 
 ## Treatment Specification
 - `gvar::Union{AbstractString, Symbol, Nothing} = nothing`
-    Name of the column which indicates time of first treatment for each state.
+    Name of the column which indicates time of first treatment for each region.
 - `treatment_times::Union{T, Vector{T}} where T <: Union{AbstractString, Number, Date, Nothing} = nothing`
-    A vector (or single entry) denoting the associated treatment times of the 'treated_states'.
-- `treated_states::Union{T, Vector{T}} where T <: Union{AbstractString, Number, Nothing} = nothing`
-    A vector of strings or numbers (or a single one) noting the treated state(s), matching the type of the `state` column.
-    Every kind of plot data except `"conditional"` needs the treated states. For `"conditional"` they are optional;
-    with them, the plot tells the treated states from the control states.
+    A vector (or single entry) denoting the associated treatment times of the 'treated_regions'.
+- `treated_regions::Union{T, Vector{T}} where T <: Union{AbstractString, Number, Nothing} = nothing`
+    A vector of strings or numbers (or a single one) noting the treated region(s), matching the type of the column named by `region`.
+    Every kind of plot data except `"conditional"` needs the treated regions. For `"conditional"` they are optional;
+    with them, the plot tells the treated regions from the control regions.
 
 ## Plot Data
 - `plot_type::Union{AbstractString, Vector{<:AbstractString}} = "all"`
     The kinds of plot data to prepare: `"all"`, or any combination of `"event"`, `"conditional"`, `"conditional2"`,
     `"integrated"` and `"integrated2"`. With `"all"`, the kinds that the other arguments do not allow are left out:
-    without the treated states only `"conditional"` is prepared (with a warning).
+    without the treated regions only `"conditional"` is prepared (with a warning).
 - `ccc::Union{AbstractString, Vector{<:AbstractString}} = "all"`
     Specify which versions of DID-INT should be used.
-    Options are either `"all"`, or any combination of: `"none"`, `"hom"`, `"time"`, `"state"`, "`add`", and `"int"`.
+    Options are either `"all"`, or any combination of: `"none"`, `"hom"`, `"time"`, `"region"`, "`add`", and `"int"`.
     `"none"` uses the unadjusted means of the outcome. `"int"` is the option of the integrated parallel trends data
     (`"integrated"` and `"integrated2"`), and every other option gives conditional parallel trends data
     (`"conditional"` and `"conditional2"`). The event study uses every option given.
@@ -107,16 +107,16 @@ in `treatment_times`, and so on.
     A dictionary specifying which category in a categorical variable should be used
     as the reference (baseline) category.
 
-## Control States
+## Control Regions
 - `notyet::Bool = false`
-    The control states of a treated state are the never-treated states and, with `notyet = true`, also the states
+    The control regions of a treated region are the never-treated regions and, with `notyet = true`, also the regions
     of later cohorts while they are not yet treated, as in `didint()`. This applies to `"conditional2"`,
-    `"integrated"` and `"integrated2"`, and to the plots that compare a treated state with its control states.
+    `"integrated"` and `"integrated2"`, and to the plots that compare a treated region with its control regions.
 
 ## Event Study
 - `weights::Bool = true`
     Whether to use weighted means when computing event study estimates. If `true`, estimates are computed
-    as weighted averages of state-level means for each period relative to treatment, weighted by the states'
+    as weighted averages of region-level means for each period relative to treatment, weighted by the regions'
     numbers of observations; if `false`, uses simple unweighted averages.
 - `ci::Number = 0.95`
     Define the size of confidence bands for the event study plot.
@@ -146,22 +146,22 @@ A [`DiDIntPlot`](@ref), which is drawn with `plot`. It has one table (a DataFram
 was prepared, in the field of the same name; the others are empty. In every table `time` is the date of a period
 and `period` its number, counted from 0.
 
-- `conditional`: one row per state, period and `ccc` option, with the state's mean outcome in that period,
+- `conditional`: one row per region, period and `ccc` option, with the region's mean outcome in that period,
   residualized by the covariates as the `ccc` option specifies (`lambda`), and the number of observations of the
-  state in that period (`n`).
-- `conditional2`: one row per `ccc` option, treated state (`treated_state`), state (`state`: that treated state
-  itself or one of its control states) and period other than the pre-treatment period of `treated_state`
-  (`base_period`), with the change in the state's `lambda` since that period (`delta`), the number of observations
-  of the state in the two periods (`n`), and the period in which `treated_state` is first treated (`treat_period`).
-- `integrated`: one row per treated state (`treated_state_covars`), state (`state`: that treated state itself or
-  one of its control states) and period from the second one on, with the change in the state's predicted outcome
-  since the previous period, evaluated at the covariate means of `treated_state_covars` (`delta`), the number of
-  observations of the state in the two periods (`n`), and `treat_period`.
-- `integrated2`: as `integrated`, with the change measured from the pre-treatment period of `treated_state_covars`
+  region in that period (`n`).
+- `conditional2`: one row per `ccc` option, treated region (`treated_region`), region (`region`: that treated region
+  itself or one of its control regions) and period other than the pre-treatment period of `treated_region`
+  (`base_period`), with the change in the region's `lambda` since that period (`delta`), the number of observations
+  of the region in the two periods (`n`), and the period in which `treated_region` is first treated (`treat_period`).
+- `integrated`: one row per treated region (`treated_region_covars`), region (`region`: that treated region itself or
+  one of its control regions) and period from the second one on, with the change in the region's predicted outcome
+  since the previous period, evaluated at the covariate means of `treated_region_covars` (`delta`), the number of
+  observations of the region in the two periods (`n`), and `treat_period`.
+- `integrated2`: as `integrated`, with the change measured from the pre-treatment period of `treated_region_covars`
   (`base_period`), for every other period.
 - `event`: one row per `ccc` option and period relative to treatment (`time_since_treatment`), with the mean of the
-  treated states' `lambda` values (`y`), its standard error (`se`), the bounds of its confidence interval
-  (`ci_lower`, `ci_upper`) and the number of treated states behind it (`ngroup`).
+  treated regions' `lambda` values (`y`), its standard error (`se`), the bounds of its confidence interval
+  (`ci_lower`, `ci_upper`) and the number of treated regions behind it (`ngroup`).
 
 # Citations
 - Karim & Webb (2025). "Good Controls Gone Bad: Difference-in-Differences with Covariates". https://arxiv.org/abs/2412.14447
@@ -169,11 +169,11 @@ and `period` its number, counted from 0.
 """
 function didint_plot(
          outcome::Union{AbstractString, Symbol},
-         state::Union{AbstractString, Symbol},
+         region::Union{AbstractString, Symbol},
          time::Union{AbstractString, Symbol},
          data;
          gvar::Union{AbstractString, Symbol, Nothing} = nothing,
-         treated_states::Union{T, Vector{T}} where T <: Union{AbstractString, Number, Nothing} = nothing,
+         treated_regions::Union{T, Vector{T}} where T <: Union{AbstractString, Number, Nothing} = nothing,
          treatment_times::Union{T, Vector{T}} where T <: Union{AbstractString, Number, Date, Nothing} = nothing,
          date_format::Union{AbstractString, Nothing} = nothing,
          covariates::Union{T, Vector{T}} where T <: Union{AbstractString, Symbol, Nothing} = nothing,
@@ -202,7 +202,7 @@ function didint_plot(
         ccc = [ccc]
     end
     ccc = replace.(lowercase.(ccc), r"\s" => "")
-    ccc_options = ["hom", "time", "state", "int", "add", "none"]
+    ccc_options = ["hom", "time", "region", "int", "add", "none"]
     if ccc == ["all"]
         ccc = ccc_options
     else
@@ -227,14 +227,14 @@ function didint_plot(
         end
     end
 
-    # Every kind except "conditional" needs to know which states are treated
-    if isnothing(gvar) && !isnothing(treatment_times) && isnothing(treated_states)
+    # Every kind except "conditional" needs to know which regions are treated
+    if isnothing(gvar) && !isnothing(treatment_times) && isnothing(treated_regions)
         if all_types && "conditional" in plot_types
-            @warn "Only the conditional parallel trends data are prepared: the other plot data need the treated states. " *
-                  "Specify 'treated_states' (or 'gvar') to include them."
+            @warn "Only the conditional parallel trends data are prepared: the other plot data need the treated regions. " *
+                  "Specify 'treated_regions' (or 'gvar') to include them."
             plot_types = ["conditional"]
         elseif plot_types != ["conditional"]
-            error("The plot data other than those of plot_type = \"conditional\" need the treated states: specify 'treated_states' " *
+            error("The plot data other than those of plot_type = \"conditional\" need the treated regions: specify 'treated_regions' " *
                   "(or 'gvar').")
         end
     end
@@ -248,14 +248,14 @@ function didint_plot(
     end
 
     # Column names as strings, whether they were given as strings or symbols
-    outcome, state, time, gvar = symbol_to_string(outcome, state, time, gvar)
+    outcome, region, time, gvar = symbol_to_string(outcome, region, time, gvar)
     covariates = isnothing(covariates) ? covariates : string.(covariates)
 
-    # Treated states and their treatment times, from gvar or from treated_states and treatment_times
-    needs_treated_states = plot_types != ["conditional"]
-    treated_states, treatment_times = gvar_or_treatment_times(gvar, treatment_times, treated_states, data, state;
-                                                              event = needs_treated_states, check = "didint_plot")
-    has_treated_states = !isnothing(treated_states)
+    # Treated regions and their treatment times, from gvar or from treated_regions and treatment_times
+    needs_treated_regions = plot_types != ["conditional"]
+    treated_regions, treatment_times = gvar_or_treatment_times(gvar, treatment_times, treated_regions, data, region;
+                                                              event = needs_treated_regions, check = "didint_plot")
+    has_treated_regions = !isnothing(treated_regions)
 
     start_date = start_end_date_checks(start_date, "start_date", date_format)
     end_date = start_end_date_checks(end_date, "end_date", date_format)
@@ -268,43 +268,43 @@ function didint_plot(
     data_copy = DataFrame(data; copycols = false)
 
     # Check that the specified columns exist and can be processed
-    data_copy, treatment_times, covariates  = validate_data(data_copy, outcome, state, time, covariates, treatment_times, date_format;
+    data_copy, treatment_times, covariates  = validate_data(data_copy, outcome, region, time, covariates, treatment_times, date_format;
                                                 warn_missing_covariates = true)
 
-    # Treated states (when given) and treatment times as vectors of the same length
-    treated_states, treatment_times = check_treated_states(treated_states, treatment_times)
+    # Treated regions (when given) and treatment times as vectors of the same length
+    treated_regions, treatment_times = check_treated_regions(treated_regions, treatment_times)
 
-    data_copy.state_71X9yTx = data_copy[!, state]
-    if has_treated_states
-        # The state column and treated_states must both be numbers or both be strings
-        validate_state_types(treated_states, data_copy, state)
+    data_copy.region_71X9yTx = data_copy[!, region]
+    if has_treated_regions
+        # The region column and treated_regions must both be numbers or both be strings
+        validate_region_types(treated_regions, data_copy, region)
     end
 
     # Drop rows with missing values
-    data_copy = check_missing_vals(data_copy, state, time, covariates)
+    data_copy = check_missing_vals(data_copy, region, time, covariates)
 
-    # Check that the treated states exist
-    if has_treated_states
-        treated_states, treatment_times = validate_treated_states(treated_states, treatment_times, data_copy)
+    # Check that the treated regions exist
+    if has_treated_regions
+        treated_regions, treatment_times = validate_treated_regions(treated_regions, treatment_times, data_copy)
     end
 
     # Convert dates to Date objects and keep the data between start_date and end_date
     data_copy, treatment_times, start_date, end_date, all_times, freq = validate_and_convert_dates(data_copy, time, treatment_times, date_format,
                                                                                                    freq, start_date, end_date)
 
-    # A state treated at or before the first date is not counted as a treated state below. It is
-    # not a control state either, as it is treated throughout.
-    always_treated = has_treated_states ? string.(treated_states[treatment_times .<= start_date]) : String[]
+    # A region treated at or before the first date is not counted as a treated region below. It is
+    # not a control region either, as it is treated throughout.
+    always_treated = has_treated_regions ? string.(treated_regions[treatment_times .<= start_date]) : String[]
 
     # Build the period grid and match every date and treatment time to a period on it
-    data_copy, treatment_times, treated_states, period_dates, time_to_index, period = perform_date_matching(data_copy, all_times, freq, freq_multiplier, start_date,
-                                                                                                             end_date, treatment_times, treated_states)
-    if needs_treated_states && isempty(treated_states)
-        error("None of the treated states has a treatment time within the data used (after its first date and no later than its last date).")
+    data_copy, treatment_times, treated_regions, period_dates, time_to_index, period = perform_date_matching(data_copy, all_times, freq, freq_multiplier, start_date,
+                                                                                                             end_date, treatment_times, treated_regions)
+    if needs_treated_regions && isempty(treated_regions)
+        error("None of the treated regions has a treatment time within the data used (after its first date and no later than its last date).")
     end
 
-    # States as strings from here on (as are treated_states)
-    data_copy, treated_states = validate_string_treated_states(data_copy; treated_states = treated_states)
+    # Regions as strings from here on (as are treated_regions)
+    data_copy, treated_regions = validate_string_treated_regions(data_copy; treated_regions = treated_regions)
 
     # Keep the period of each observation as a Date (time_dmG5fpM) and as a string (time_71X9yTx)
     data_copy.time_dmG5fpM = data_copy.time_71X9yTx
@@ -318,7 +318,7 @@ function didint_plot(
 
     #--------------------------------------------------------------------------------------
     # Step 3: First stage for each ccc option: lambda_{s,t}, the covariate-adjusted mean
-    # outcome of each state and period (Karim & Webb 2025, eq. 45), estimated on all states
+    # outcome of each region and period (Karim & Webb 2025, eq. 45), estimated on all regions
     # as in didint()
     #--------------------------------------------------------------------------------------
 
@@ -352,25 +352,25 @@ function didint_plot(
     end
     date_label(date) = parse_date_to_string_didint(date, date_format)
 
-    # Number of observations of every state in every period
-    cell_counts = combine(groupby(data_copy, [:state_71X9yTx, :time_dmG5fpM]), nrow => :n)
-    n_obs = Dict(zip(zip(String.(cell_counts.state_71X9yTx), cell_counts.time_dmG5fpM), cell_counts.n))
+    # Number of observations of every region in every period
+    cell_counts = combine(groupby(data_copy, [:region_71X9yTx, :time_dmG5fpM]), nrow => :n)
+    n_obs = Dict(zip(zip(String.(cell_counts.region_71X9yTx), cell_counts.time_dmG5fpM), cell_counts.n))
 
-    # The control states of a treated state in a period
-    controls_of = has_treated_states ? control_states_function(unique(String.(data_copy.state_71X9yTx)), treated_states, treatment_times,
+    # The control regions of a treated region in a period
+    controls_of = has_treated_regions ? control_regions_function(unique(String.(data_copy.region_71X9yTx)), treated_regions, treatment_times,
                                                                always_treated, notyet) : nothing
 
     conditional_lambda = master_lambda[master_lambda.ccc .!= "int", :]
     conditional = wants("conditional") ? conditional_trends_data(conditional_lambda, n_obs, time_to_index, date_label) : DataFrame()
-    conditional2 = wants("conditional2") ? conditional_long_differences(conditional_lambda, n_obs, treated_states, treatment_times,
+    conditional2 = wants("conditional2") ? conditional_long_differences(conditional_lambda, n_obs, treated_regions, treatment_times,
                                                                         controls_of, time_to_index, date_label) : DataFrame()
-    integrated = wants("integrated") ? integrated_trends_data(int_lambda, int_fit, n_obs, treated_states, treatment_times,
+    integrated = wants("integrated") ? integrated_trends_data(int_lambda, int_fit, n_obs, treated_regions, treatment_times,
                                                               controls_of, time_to_index, date_label) : DataFrame()
-    integrated2 = wants("integrated2") ? integrated_long_differences(int_lambda, int_fit, n_obs, treated_states, treatment_times,
+    integrated2 = wants("integrated2") ? integrated_long_differences(int_lambda, int_fit, n_obs, treated_regions, treatment_times,
                                                                      controls_of, time_to_index, date_label) : DataFrame()
     event_lambdas, event = DataFrame(), DataFrame()
     if wants("event")
-        event_lambdas = event_study_lambdas(master_lambda, n_obs, treated_states, treatment_times, time_to_index)
+        event_lambdas = event_study_lambdas(master_lambda, n_obs, treated_regions, treatment_times, time_to_index)
         event = event_study_data(event_lambdas, weights, ci, hc)
     end
 
@@ -378,16 +378,16 @@ function didint_plot(
     # Step 5: Return the tables as a DiDIntPlot, with what its plots need to know
     #--------------------------------------------------------------------------------------
 
-    # Treatment periods, numbered from 0 like the `period` columns: those of the treated states
-    # when the states are known, otherwise the distinct ones
+    # Treatment periods, numbered from 0 like the `period` columns: those of the treated regions
+    # when the regions are known, otherwise the distinct ones
     treatment_periods = [time_to_index[date] for date in treatment_times] .- 1
-    if !has_treated_states
+    if !has_treated_regions
         keep = unique(i -> treatment_periods[i], sortperm(treatment_periods))
         treatment_times, treatment_periods = treatment_times[keep], treatment_periods[keep]
     end
     specs = (outcome = outcome, plot_types = [type for type in PLOT_TYPES if wants(type)], ccc = needed_ccc,
              covariates = isnothing(covariates) ? String[] : String.(covariates),
-             treated_states = has_treated_states ? String.(treated_states) : String[],
+             treated_regions = has_treated_regions ? String.(treated_regions) : String[],
              treatment_times = String[date_label(date) for date in treatment_times],
              treatment_periods = treatment_periods, always_treated = String.(always_treated),
              period_labels = String[date_label(date) for date in period_dates],
@@ -415,17 +415,17 @@ end
 # Section 2: Parallel trends data (conditional and integrated)                            #
 ###########################################################################################
 
-function control_states_function(states, treated_states, treatment_times, always_treated, notyet)
+function control_regions_function(regions, treated_regions, treatment_times, always_treated, notyet)
 
-    # The control states of a treated state s in a period, as a function of s and the date t of
-    # the period: the never-treated states and, with `notyet`, the states of later cohorts that
+    # The control regions of a treated region s in a period, as a function of s and the date t of
+    # the period: the never-treated regions and, with `notyet`, the regions of later cohorts that
     # are not yet treated in t. From the treatment of s on these are the controls of didint();
-    # before it, they are the states that are untreated both in t and in the periods around the
-    # treatment of s. A state treated throughout the data (`always_treated`) is never a control.
-    treated_states = String.(treated_states)
-    treatment_time = Dict(zip(treated_states, treatment_times))
-    never_treated = sort(String.(setdiff(states, treated_states, always_treated)), by = custom_sort_order)
-    later = sort(treated_states, by = custom_sort_order)
+    # before it, they are the regions that are untreated both in t and in the periods around the
+    # treatment of s. A region treated throughout the data (`always_treated`) is never a control.
+    treated_regions = String.(treated_regions)
+    treatment_time = Dict(zip(treated_regions, treatment_times))
+    never_treated = sort(String.(setdiff(regions, treated_regions, always_treated)), by = custom_sort_order)
+    later = sort(treated_regions, by = custom_sort_order)
     return function (s, t)
         notyet || return never_treated
         g = treatment_time[s]
@@ -435,39 +435,39 @@ end
 
 function conditional_trends_data(lambda_df, n_obs, time_to_index, date_label)
 
-    # The conditional parallel trends data: the lambda of every state and period under every
+    # The conditional parallel trends data: the lambda of every region and period under every
     # ccc option other than "int" (Karim & Webb 2025, eq. 45), with the number of observations
-    # of the state in that period and the period number (from 0)
-    states = String.(lambda_df.state)
-    return DataFrame(state = states, time = String[date_label(t) for t in lambda_df.time],
+    # of the region in that period and the period number (from 0)
+    regions = String.(lambda_df.region)
+    return DataFrame(region = regions, time = String[date_label(t) for t in lambda_df.time],
                      period = [time_to_index[t] for t in lambda_df.time] .- 1, ccc = String.(lambda_df.ccc),
-                     lambda = Vector{Float64}(lambda_df.lambda), n = [n_obs[(s, t)] for (s, t) in zip(states, lambda_df.time)])
+                     lambda = Vector{Float64}(lambda_df.lambda), n = [n_obs[(s, t)] for (s, t) in zip(regions, lambda_df.time)])
 end
 
-function conditional_long_differences(lambda_df, n_obs, treated_states, treatment_times, controls_of, time_to_index, date_label)
+function conditional_long_differences(lambda_df, n_obs, treated_regions, treatment_times, controls_of, time_to_index, date_label)
 
     # The long differences of didint() under the ccc options other than "int" (the difference of
-    # a state's lambda between a period and the period before treatment), for every period
-    # instead of the treated periods only. For every ccc option and treated state s, with r the
+    # a region's lambda between a period and the period before treatment), for every period
+    # instead of the treated periods only. For every ccc option and treated region s, with r the
     # period before its treatment, and every other period t:
     #   delta_{j,t} = lambda_{j,t} - lambda_{j,r}
-    # for j = s and for each control state j of s in t. For t at or after the treatment of s
+    # for j = s and for each control region j of s in t. For t at or after the treatment of s
     # these are the differences behind ATT(s,t); for earlier t they are the same comparison
     # where no effect is expected.
-    # Returns one row per (ccc option, treated state, state, period) for which the state and
-    # the treated state are observed in both periods, with n = n_{j,t} + n_{j,r} (the weight of
+    # Returns one row per (ccc option, treated region, region, period) for which the region and
+    # the treated region are observed in both periods, with n = n_{j,t} + n_{j,r} (the weight of
     # a control's long difference in didint()).
     date_of_period = Dict(index => date for (date, index) in time_to_index)
-    treated_states = String.(treated_states)
-    treatment_time = Dict(zip(treated_states, treatment_times))
+    treated_regions = String.(treated_regions)
+    treatment_time = Dict(zip(treated_regions, treatment_times))
 
-    rows = NamedTuple{(:state, :time, :period, :ccc, :delta, :n, :treated_state, :base_period, :treat_period),
+    rows = NamedTuple{(:region, :time, :period, :ccc, :delta, :n, :treated_region, :base_period, :treat_period),
                       Tuple{String, String, Int, String, Float64, Int, String, Int, Int}}[]
     for option_rows in groupby(lambda_df, :ccc; sort = false)
         option = String(first(option_rows.ccc))
-        lambda = Dict(zip(zip(String.(option_rows.state), option_rows.time), option_rows.lambda))
+        lambda = Dict(zip(zip(String.(option_rows.region), option_rows.time), option_rows.lambda))
         dates = sort(unique(option_rows.time))
-        for s in sort(treated_states, by = custom_sort_order)
+        for s in sort(treated_regions, by = custom_sort_order)
             g = treatment_time[s]
             base = get(date_of_period, time_to_index[g] - 1, nothing)
             (isnothing(base) || !haskey(lambda, (s, base))) && continue
@@ -475,9 +475,9 @@ function conditional_long_differences(lambda_df, n_obs, treated_states, treatmen
                 (t == base || !haskey(lambda, (s, t))) && continue
                 for j in vcat(s, controls_of(s, t))
                     (haskey(lambda, (j, t)) && haskey(lambda, (j, base))) || continue
-                    push!(rows, (state = j, time = date_label(t), period = time_to_index[t] - 1, ccc = option,
+                    push!(rows, (region = j, time = date_label(t), period = time_to_index[t] - 1, ccc = option,
                                  delta = lambda[(j, t)] - lambda[(j, base)], n = n_obs[(j, t)] + n_obs[(j, base)],
-                                 treated_state = s, base_period = time_to_index[base] - 1, treat_period = time_to_index[g] - 1))
+                                 treated_region = s, base_period = time_to_index[base] - 1, treat_period = time_to_index[g] - 1))
                 end
             end
         end
@@ -485,68 +485,68 @@ function conditional_long_differences(lambda_df, n_obs, treated_states, treatmen
     return DataFrame(rows)
 end
 
-function integrated_trends_data(lambda_df, fit::CovariateFit, n_obs, treated_states, treatment_times, controls_of, time_to_index,
+function integrated_trends_data(lambda_df, fit::CovariateFit, n_obs, treated_regions, treatment_times, controls_of, time_to_index,
                                 date_label)
 
     # The data of the integrated parallel trends plot of Karim & Webb (2025, eqs. 36-38).
     # `lambda_df` and `fit` hold the intercept lambda_{j,t}, the covariate slopes gamma_{j,t} and
     # the covariate means xbar_{j,t} from the regression of the outcome on the covariates in
-    # every state-period cell (eq. 36; the first stage under ccc = "int").
-    # For every treated state s and every period t that has a preceding period t-1, the change
-    # in the predicted outcome of state j, evaluated at the covariate means of s in period t, is
+    # every region-period cell (eq. 36; the first stage under ccc = "int").
+    # For every treated region s and every period t that has a preceding period t-1, the change
+    # in the predicted outcome of region j, evaluated at the covariate means of s in period t, is
     #   delta_{j -> s,t} = (lambda_{j,t} + gamma_{j,t}' xbar_{s,t}) - (lambda_{j,t-1} + gamma_{j,t-1}' xbar_{s,t})
-    # for j = s (eq. 37) and for each control state j of s in t (eq. 38). These are the
+    # for j = s (eq. 37) and for each control region j of s in t (eq. 38). These are the
     # integrated long differences of didint() under ccc = "int" (eqs. 46-47), taken from one
     # period to the next instead of from the period before treatment.
-    # Returns one row per (treated state, state, period) for which both cells of the state and
-    # the cell (s,t) of the treated state are observed, with n = n_{j,t} + n_{j,t-1}, the
+    # Returns one row per (treated region, region, period) for which both cells of the region and
+    # the cell (s,t) of the treated region are observed, with n = n_{j,t} + n_{j,t-1}, the
     # observations behind the change.
-    lambda = Dict(zip(zip(String.(lambda_df.state), lambda_df.time), lambda_df.lambda))
-    predicted(state, date, x) = lambda[(state, date)] + dot(fit.slopes[(state, date)], x)
+    lambda = Dict(zip(zip(String.(lambda_df.region), lambda_df.time), lambda_df.lambda))
+    predicted(region, date, x) = lambda[(region, date)] + dot(fit.slopes[(region, date)], x)
     date_of_period = Dict(index => date for (date, index) in time_to_index)
-    treated_states = String.(treated_states)
-    treatment_time = Dict(zip(treated_states, treatment_times))
+    treated_regions = String.(treated_regions)
+    treatment_time = Dict(zip(treated_regions, treatment_times))
     dates = sort(unique(lambda_df.time))
 
-    rows = NamedTuple{(:state, :time, :period, :delta, :n, :treated_state_covars, :treat_period),
+    rows = NamedTuple{(:region, :time, :period, :delta, :n, :treated_region_covars, :treat_period),
                       Tuple{String, String, Int, Float64, Int, String, Int}}[]
-    for s in sort(treated_states, by = custom_sort_order), t in dates
+    for s in sort(treated_regions, by = custom_sort_order), t in dates
         previous = get(date_of_period, time_to_index[t] - 1, nothing)
         (isnothing(previous) || !haskey(fit.xbar, (s, t))) && continue
         x = fit.xbar[(s, t)]
         for j in vcat(s, controls_of(s, t))
             (haskey(lambda, (j, t)) && haskey(lambda, (j, previous))) || continue
-            push!(rows, (state = j, time = date_label(t), period = time_to_index[t] - 1,
+            push!(rows, (region = j, time = date_label(t), period = time_to_index[t] - 1,
                          delta = predicted(j, t, x) - predicted(j, previous, x), n = n_obs[(j, t)] + n_obs[(j, previous)],
-                         treated_state_covars = s, treat_period = time_to_index[treatment_time[s]] - 1))
+                         treated_region_covars = s, treat_period = time_to_index[treatment_time[s]] - 1))
         end
     end
     return DataFrame(rows)
 end
 
-function integrated_long_differences(lambda_df, fit::CovariateFit, n_obs, treated_states, treatment_times, controls_of,
+function integrated_long_differences(lambda_df, fit::CovariateFit, n_obs, treated_regions, treatment_times, controls_of,
                                      time_to_index, date_label)
 
     # The integrated long differences of didint() under ccc = "int" (Karim & Webb 2025, eqs.
-    # 46-47), for every period instead of the treated periods only. For every treated state s,
+    # 46-47), for every period instead of the treated periods only. For every treated region s,
     # with r the period before its treatment, and every other period t:
     #   delta_{j -> s,t} = (lambda_{j,t} + gamma_{j,t}' xbar_{s,t}) - (lambda_{j,r} + gamma_{j,r}' xbar_{s,t})
-    # for j = s and for each control state j of s in t. For t at or after the treatment of s
+    # for j = s and for each control region j of s in t. For t at or after the treatment of s
     # these are the long differences behind ATT(s,t); for earlier t they are the same
     # comparison where no effect is expected.
-    # Returns one row per (treated state, state, period) for which the state is observed in
-    # both periods and the cell (s,t) of the treated state is observed, with
+    # Returns one row per (treated region, region, period) for which the region is observed in
+    # both periods and the cell (s,t) of the treated region is observed, with
     # n = n_{j,t} + n_{j,r} (the weight of a control's long difference in didint()).
-    lambda = Dict(zip(zip(String.(lambda_df.state), lambda_df.time), lambda_df.lambda))
-    predicted(state, date, x) = lambda[(state, date)] + dot(fit.slopes[(state, date)], x)
+    lambda = Dict(zip(zip(String.(lambda_df.region), lambda_df.time), lambda_df.lambda))
+    predicted(region, date, x) = lambda[(region, date)] + dot(fit.slopes[(region, date)], x)
     date_of_period = Dict(index => date for (date, index) in time_to_index)
-    treated_states = String.(treated_states)
-    treatment_time = Dict(zip(treated_states, treatment_times))
+    treated_regions = String.(treated_regions)
+    treatment_time = Dict(zip(treated_regions, treatment_times))
     dates = sort(unique(lambda_df.time))
 
-    rows = NamedTuple{(:state, :time, :period, :delta, :n, :treated_state_covars, :base_period, :treat_period),
+    rows = NamedTuple{(:region, :time, :period, :delta, :n, :treated_region_covars, :base_period, :treat_period),
                       Tuple{String, String, Int, Float64, Int, String, Int, Int}}[]
-    for s in sort(treated_states, by = custom_sort_order)
+    for s in sort(treated_regions, by = custom_sort_order)
         g = treatment_time[s]
         base = get(date_of_period, time_to_index[g] - 1, nothing)
         (isnothing(base) || !haskey(lambda, (s, base))) && continue
@@ -555,9 +555,9 @@ function integrated_long_differences(lambda_df, fit::CovariateFit, n_obs, treate
             x = fit.xbar[(s, t)]
             for j in vcat(s, controls_of(s, t))
                 (haskey(lambda, (j, t)) && haskey(lambda, (j, base))) || continue
-                push!(rows, (state = j, time = date_label(t), period = time_to_index[t] - 1,
+                push!(rows, (region = j, time = date_label(t), period = time_to_index[t] - 1,
                              delta = predicted(j, t, x) - predicted(j, base, x), n = n_obs[(j, t)] + n_obs[(j, base)],
-                             treated_state_covars = s, base_period = time_to_index[base] - 1, treat_period = time_to_index[g] - 1))
+                             treated_region_covars = s, base_period = time_to_index[base] - 1, treat_period = time_to_index[g] - 1))
             end
         end
     end
@@ -569,27 +569,27 @@ end
 # Section 3: Event study data                                                             #
 ###########################################################################################
 
-function event_study_lambdas(master_lambda, n_obs, treated_states, treatment_times, time_to_index)
+function event_study_lambdas(master_lambda, n_obs, treated_regions, treatment_times, time_to_index)
 
-    # The lambda of every treated state and period under every ccc option, with the period
-    # relative to the state's treatment (`time_since_treatment`) and the number of observations
-    # of the state in that period (`n`). The event study averages these.
-    treatment_period = Dict(zip(String.(treated_states), [time_to_index[date] for date in treatment_times]))
-    treated_rows = master_lambda[in.(String.(master_lambda.state), Ref(keys(treatment_period))), :]
-    states = String.(treated_rows.state)
-    return DataFrame(ccc = String.(treated_rows.ccc), state = states,
-                     time_since_treatment = [time_to_index[t] - treatment_period[s] for (s, t) in zip(states, treated_rows.time)],
+    # The lambda of every treated region and period under every ccc option, with the period
+    # relative to the region's treatment (`time_since_treatment`) and the number of observations
+    # of the region in that period (`n`). The event study averages these.
+    treatment_period = Dict(zip(String.(treated_regions), [time_to_index[date] for date in treatment_times]))
+    treated_rows = master_lambda[in.(String.(master_lambda.region), Ref(keys(treatment_period))), :]
+    regions = String.(treated_rows.region)
+    return DataFrame(ccc = String.(treated_rows.ccc), region = regions,
+                     time_since_treatment = [time_to_index[t] - treatment_period[s] for (s, t) in zip(regions, treated_rows.time)],
                      lambda = treated_rows.lambda,
-                     n = [n_obs[(s, t)] for (s, t) in zip(states, treated_rows.time)])
+                     n = [n_obs[(s, t)] for (s, t) in zip(regions, treated_rows.time)])
 end
 
 function event_study_data(event_lambdas, weights, ci, hc)
 
     # For each ccc option and each period relative to treatment: the mean of the treated
-    # states' lambdas (`y`), with its HC standard error and confidence interval from the
-    # regression of those lambdas on a constant, and the number of states behind it (`ngroup`).
-    # With `weights`, a state is weighted by its share of the observations of the states
-    # observed at the same period relative to treatment; otherwise the states count equally.
+    # regions' lambdas (`y`), with its HC standard error and confidence interval from the
+    # regression of those lambdas on a constant, and the number of regions behind it (`ngroup`).
+    # With `weights`, a region is weighted by its share of the observations of the regions
+    # observed at the same period relative to treatment; otherwise the regions count equally.
     # Rows are sorted by ccc option and period.
     rows = NamedTuple{(:ccc, :time_since_treatment, :y, :se, :ci_lower, :ci_upper, :ngroup),
                       Tuple{String, Int, Float64, Union{Float64, Missing}, Union{Float64, Missing}, Union{Float64, Missing}, Int}}[]
@@ -600,7 +600,7 @@ function event_study_data(event_lambdas, weights, ci, hc)
         se, ci_lower, ci_upper = missing, missing, missing
 
         # Weighted least squares on a constant, as least squares on rows scaled by the square
-        # root of their weights; a standard error needs at least two states
+        # root of their weights; a standard error needs at least two regions
         if ngroup >= 2
             X = reshape(sqrt.(weight), :, 1)
             Y = convert(Vector{Float64}, group.lambda .* sqrt.(weight))

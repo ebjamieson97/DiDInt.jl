@@ -26,14 +26,14 @@ Pkg.add("DiDInt")
 
 ## `didint()` - Estimate ATT
 
-The function `didint()` estimates the ATT while adjusting for covariates that may vary by state, time, or both. It works for both staggered and common adoption, and reports heteroskedasticity-robust and jackknife standard errors along with randomization inference p-values.
+The function `didint()` estimates the ATT while adjusting for covariates that may vary by region, time, or both. It works for both staggered and common adoption, and reports heteroskedasticity-robust and jackknife standard errors along with randomization inference p-values.
 
 ```julia
 using DiDInt
 using CSV, DataFrames # To read in data
 
-# Define treated states and their respective treatment times
-treated_states = ["34", "57", "58", "59", "61", "64", "71", "72", "85", "88"]
+# Define treated regions and their respective treatment times
+treated_regions = ["34", "57", "58", "59", "61", "64", "71", "72", "85", "88"]
 treated_times = [2000, 1998, 1993, 1997, 1999, 1996, 1991, 1998, 1997, 2000]
 
 # Load data (test/data/merit.csv in this repository)
@@ -43,18 +43,18 @@ test_data.state = string.(test_data.state)
 # Run DID-INT model
 result = didint("coll", "state", "year", test_data,
                 treatment_times = treated_times,
-                treated_states = treated_states,
-                seed = 1234, ccc = "state",
+                treated_regions = treated_regions,
+                seed = 1234, ccc = "region",
                 covariates = [:male, :asian, :black],
                 agg = "cohort", nperm = 399)
 
 # DID-INT results
 #   Outcome:          coll
-#   Model:            Region-Varying DID-INT (ccc = "state")
+#   Model:            Region-Varying DID-INT (ccc = "region")
 #   Covariates:       male, asian, black
 #   Aggregation:      "cohort" (by treatment time)
 #   Weighting:        "both"
-#   Controls:         never-treated states
+#   Controls:         never-treated regions
 #   Periods:          1 year, from 1989 to 2000
 #   Standard errors:  HC1 (se) and jackknife (jknife_se)
 #   Permutations:     399 (seed 1234)
@@ -78,7 +78,7 @@ result = didint("coll", "state", "year", test_data,
 # The estimates are stored as tables...
 result.agg          # the aggregate ATT with its standard errors and p-values
 result.sub          # the sub-aggregate ATTs
-result.att_st       # the ATT of each treated state in each period
+result.att_st       # the ATT of each treated region in each period
 
 # ...are available as vectors...
 coef(result)                    # [0.0462414]
@@ -91,7 +91,7 @@ DataFrame(result)
 
 `didint()` returns a `DiDIntResult`, which prints the summary shown above.
 
-Other aggregations are available through the `agg` argument (`"cohort"`, `"simple"`, `"state"`, `"sgt"`, `"time"`, `"calendar"`), as are separate ATTs by policy when treated states adopt different policies (`"policy"`, `"policy_gt"`, `"policy_cohort"`, `"policy_calendar"`, `"policy_time"`). See the [documentation page](https://ebjamieson97.github.io/DiDInt.jl/) for details.
+Other aggregations are available through the `agg` argument (`"cohort"`, `"simple"`, `"region"`, `"sgt"`, `"time"`, `"calendar"`), as are separate ATTs by policy when treated regions adopt different policies (`"policy"`, `"policy_gt"`, `"policy_cohort"`, `"policy_calendar"`, `"policy_time"`). See the [documentation page](https://ebjamieson97.github.io/DiDInt.jl/) for details.
 
 ## `didint_plot()` - Parallel Trends and Event Study Plots
 
@@ -102,30 +102,30 @@ The `didint_plot()` function prepares the data for parallel trends plots and eve
 # Prepare the data for every kind of plot
 plot_data = didint_plot("coll", "state", "year", test_data,
                         treatment_times = treated_times,
-                        treated_states = treated_states,
+                        treated_regions = treated_regions,
                         covariates = ["asian", "black", "male"])
 
 # DID-INT plot data
 #   Outcome:          coll
 #   Covariates:       asian, black, male
-#   ccc options:      none, hom, time, state, add, int
-#   Treated states:   34 (2000), 57 (1998), 58 (1993), 59 (1997), 61 (1999), 64 (1996),
+#   ccc options:      none, hom, time, region, add, int
+#   Treated regions:  34 (2000), 57 (1998), 58 (1993), 59 (1997), 61 (1999), 64 (1996),
 #                     71 (1991), 72 (1998), 85 (1997), 88 (2000)
-#   Controls:         never-treated states
+#   Controls:         never-treated regions
 #   Periods:          1 year, from 1989 to 2000
 #
 # Tables of plot data, each drawn with plot(x; plot_type = ...) (see ?DiDIntPlot)
 #   event          126 rows: ccc, time_since_treatment, y, se, ci_lower, ci_upper, ngroup
-#   conditional    3060 rows: state, time, period, ccc, lambda, n
-#   conditional2   23100 rows: state, time, period, ccc, delta, n, treated_state, base_period, treat_period
-#   integrated     4620 rows: state, time, period, delta, n, treated_state_covars, treat_period
-#   integrated2    4620 rows: state, time, period, delta, n, treated_state_covars, base_period, treat_period
+#   conditional    3060 rows: region, time, period, ccc, lambda, n
+#   conditional2   23100 rows: region, time, period, ccc, delta, n, treated_region, base_period, treat_period
+#   integrated     4620 rows: region, time, period, delta, n, treated_region_covars, treat_period
+#   integrated2    4620 rows: region, time, period, delta, n, treated_region_covars, base_period, treat_period
 
-# Conditional parallel trends: the covariate-adjusted mean outcome (lambda) of every state
+# Conditional parallel trends: the covariate-adjusted mean outcome (lambda) of every region
 # and period, for every ccc option except "int"
 plot_data.conditional[1:4, :]
 # 4×6 DataFrame
-#  Row │ state   time    period  ccc     lambda    n
+#  Row │ region  time    period  ccc     lambda    n
 #      │ String  String  Int64   String  Float64   Int64
 # ─────┼─────────────────────────────────────────────────
 #    1 │ 11      1989         0  hom     0.467895     39
@@ -133,20 +133,20 @@ plot_data.conditional[1:4, :]
 #    3 │ 11      1991         2  hom     0.445936     33
 #    4 │ 11      1992         3  hom     0.579997     32
 
-# Integrated parallel trends (ccc = "int"): for each treated state (treated_state_covars), the
-# change since the previous period in the predicted outcome (delta) of that state and of its
-# control states, all evaluated at that treated state's covariate means
+# Integrated parallel trends (ccc = "int"): for each treated region (treated_region_covars), the
+# change since the previous period in the predicted outcome (delta) of that region and of its
+# control regions, all evaluated at that treated region's covariate means
 plot_data.integrated[1:4, :]
 # 4×7 DataFrame
-#  Row │ state   time    period  delta       n      treated_state_covars  treat_period
-#      │ String  String  Int64   Float64     Int64  String                Int64
-# ─────┼───────────────────────────────────────────────────────────────────────────────
-#    1 │ 34      1990         1  -0.0791523    375  34                              11
-#    2 │ 11      1990         1  -0.125941      74  34                              11
-#    3 │ 12      1990         1   0.0223095     72  34                              11
-#    4 │ 13      1990         1  -0.160495      64  34                              11
+#  Row │ region  time    period  delta       n      treated_region_covars  treat_period
+#      │ String  String  Int64   Float64     Int64  String                 Int64
+# ─────┼────────────────────────────────────────────────────────────────────────────────
+#    1 │ 34      1990         1  -0.0791523    375  34                               11
+#    2 │ 11      1990         1  -0.125941      74  34                               11
+#    3 │ 12      1990         1   0.0223095     72  34                               11
+#    4 │ 13      1990         1  -0.160495      64  34                               11
 
-# Event study: the mean of the treated states by period relative to treatment
+# Event study: the mean of the treated regions by period relative to treatment
 plot_data.event[1:4, :]
 # 4×7 DataFrame
 #  Row │ ccc     time_since_treatment  y         se         ci_lower   ci_upper  ngroup
@@ -158,7 +158,7 @@ plot_data.event[1:4, :]
 #    4 │ add                       -8  0.4383    0.030128    0.364579  0.51202        7
 ```
 
-The `conditional2` and `integrated2` tables hold the same comparisons as changes since the period before each treated state's treatment. The `plot_type` argument of `didint_plot()` selects the kinds of plot data to prepare, for example `plot_type = ["event", "integrated2"]`.
+The `conditional2` and `integrated2` tables hold the same comparisons as changes since the period before each treated region's treatment. The `plot_type` argument of `didint_plot()` selects the kinds of plot data to prepare, for example `plot_type = ["event", "integrated2"]`.
 
 ## Plots
 
@@ -167,30 +167,30 @@ The `conditional2` and `integrated2` tables hold the same comparisons as changes
 ```julia
 using CairoMakie
 
-# Event study: the mean of the treated states by period relative to treatment
+# Event study: the mean of the treated regions by period relative to treatment
 plot(plot_data; plot_type = "event")
 ```
 
 ![Event study plot](docs/src/assets/readme_event.png)
 
 ```julia
-# Conditional parallel trends: the covariate-adjusted mean outcome of every state, under each ccc option
+# Conditional parallel trends: the covariate-adjusted mean outcome of every region, under each ccc option
 plot(plot_data; plot_type = "conditional")
 ```
 
 ![Conditional parallel trends plot](docs/src/assets/readme_conditional.png)
 
 ```julia
-# Conditional parallel trends as changes since the pre-treatment period, here for treated state 72
+# Conditional parallel trends as changes since the pre-treatment period, here for treated region 72
 # under each ccc option: the gap between the lines is the ATT after treatment and a placebo estimate before
-plot(plot_data; plot_type = "conditional2", treated_states = "72")
+plot(plot_data; plot_type = "conditional2", treated_regions = "72")
 ```
 
 ![Conditional parallel trends plot of changes since the pre-treatment period](docs/src/assets/readme_conditional2.png)
 
 ```julia
-# Integrated parallel trends (ccc = "int"): each treated state next to the average of its control
-# states, as changes since the previous period
+# Integrated parallel trends (ccc = "int"): each treated region next to the average of its control
+# regions, as changes since the previous period
 plot(plot_data; plot_type = "integrated")
 ```
 
@@ -203,7 +203,7 @@ plot(plot_data; plot_type = "integrated2")
 
 ![Integrated parallel trends plot of changes since the pre-treatment period](docs/src/assets/readme_integrated2.png)
 
-There are more options: selecting treated states and `ccc` options, one panel per treated state for the conditional parallel trends, each control state instead of their average, equal weights, and not-yet-treated states as controls. They are shown on the [Plotting Examples](https://ebjamieson97.github.io/DiDInt.jl/stable/plotting/) page of the documentation.
+There are more options: selecting treated regions and `ccc` options, one panel per treated region for the conditional parallel trends, each control region instead of their average, equal weights, and not-yet-treated regions as controls. They are shown on the [Plotting Examples](https://ebjamieson97.github.io/DiDInt.jl/stable/plotting/) page of the documentation.
 
 ## Citations
 - Karim & Webb (2025). ["Good Controls Gone Bad: Difference-in-Differences with Covariates".](https://arxiv.org/abs/2412.14447)

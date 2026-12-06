@@ -1,8 +1,8 @@
 # Tests of input handling and of degenerate data: covariates without within-cell variation or
 # collinear within a cell, treatment times outside the sample, period detection, duplicated
-# treated states, gvar columns, float-valued arguments, date formats and the argument shapes
+# treated regions, gvar columns, float-valued arguments, date formats and the argument shapes
 # that didint_plot() accepts.
-# The panel is test/data/didintpy_panel.csv (see test_integration.jl): 12 states observed
+# The panel is test/data/didintpy_panel.csv (see test_integration.jl): 12 regions observed
 # 2001-2008, s01 and s02 treated in 2004, s03 and s04 in 2006, s05 in 2007.
 
 using Dates
@@ -12,25 +12,25 @@ const INPUT_TIMES = [INTEGRATION_COHORTS[s] for s in INTEGRATION_TREATED]
 
 quiet_call(f) = Base.CoreLogging.with_logger(f, Base.CoreLogging.NullLogger())
 
-input_didint(data = INTEGRATION_PANEL; treated_states = INTEGRATION_TREATED, treatment_times = INPUT_TIMES, kwargs...) = quiet_call() do
-    didint_table("y", "state", "year", data; treated_states = treated_states, treatment_times = treatment_times,
+input_didint(data = INTEGRATION_PANEL; treated_regions = INTEGRATION_TREATED, treatment_times = INPUT_TIMES, kwargs...) = quiet_call() do
+    didint_table("y", "region", "year", data; treated_regions = treated_regions, treatment_times = treatment_times,
                  nperm = 9, seed = 1234, kwargs...)
 end
 
 @testset "A covariate that is constant within every cell changes nothing" begin
-    # A covariate measured at the state-period level is absorbed by the cell dummies. Its
+    # A covariate measured at the region-period level is absorbed by the cell dummies. Its
     # values here are ones whose within-cell demeaning is not exact in floating point, which
     # used to leave rounding noise for the slope regressions to fit.
     panel = copy(INTEGRATION_PANEL)
-    cells = collect(enumerate(unique(zip(panel.state, panel.year))))
+    cells = collect(enumerate(unique(zip(panel.region, panel.year))))
     unemp = Dict(cell => round(3 + 6 * abs(sin(12.9898 * i)), digits = 1) for (i, cell) in cells)
     income = Dict(cell => round(30000 + 30000 * abs(sin(78.233 * i)), digits = 2) for (i, cell) in cells)
-    panel.unemp = [unemp[cell] for cell in zip(panel.state, panel.year)]
-    panel.income = [income[cell] for cell in zip(panel.state, panel.year)]
-    inexact(col) = any(any(!iszero, cell[!, col] .- mean(cell[!, col])) for cell in groupby(panel, [:state, :year]))
+    panel.unemp = [unemp[cell] for cell in zip(panel.region, panel.year)]
+    panel.income = [income[cell] for cell in zip(panel.region, panel.year)]
+    inexact(col) = any(any(!iszero, cell[!, col] .- mean(cell[!, col])) for cell in groupby(panel, [:region, :year]))
     @test inexact(:unemp) || inexact(:income)
 
-    for ccc in ["hom", "state", "time", "add", "int"]
+    for ccc in ["hom", "region", "time", "add", "int"]
         without = input_didint(panel; ccc = ccc, agg = "sgt")
         @test input_didint(panel; ccc = ccc, agg = "sgt", covariates = ["unemp"]).att_sgt ≈ without.att_sgt atol = 1e-10
         @test input_didint(panel; ccc = ccc, agg = "sgt", covariates = ["unemp", "income"]).att_sgt ≈ without.att_sgt atol = 1e-10
@@ -40,19 +40,19 @@ end
         @test both.agg_att[1] ≈ base.agg_att[1] atol = 1e-10
     end
 
-    # The estimates do not depend on edgecase either (one treated state, one control)
-    pair = filter(r -> r.state in ["s01", "s06"], panel)
-    for ccc in ["hom", "state", "time"]
-        run(edgecase) = input_didint(pair; treated_states = ["s01"], treatment_times = [2004], ccc = ccc, agg = "sgt",
+    # The estimates do not depend on edgecase either (one treated region, one control)
+    pair = filter(r -> r.region in ["s01", "s06"], panel)
+    for ccc in ["hom", "region", "time"]
+        run(edgecase) = input_didint(pair; treated_regions = ["s01"], treatment_times = [2004], ccc = ccc, agg = "sgt",
                                      covariates = ["x1", "unemp"], edgecase = edgecase)
         @test run(true).att_sgt ≈ run(false).att_sgt atol = 1e-10
     end
 
-    # State-period level data (one observation per cell): no covariate has within-cell
+    # Region-period level data (one observation per cell): no covariate has within-cell
     # variation, so every ccc gives the estimates without covariates
-    aggregated = combine(groupby(INTEGRATION_PANEL, [:state, :year]), :y => mean => :y, :x1 => mean => :x1, :x2 => mean => :x2)
+    aggregated = combine(groupby(INTEGRATION_PANEL, [:region, :year]), :y => mean => :y, :x1 => mean => :x1, :x2 => mean => :x2)
     without = input_didint(aggregated; agg = "cohort")
-    for ccc in ["hom", "state", "time", "add", "int"]
+    for ccc in ["hom", "region", "time", "add", "int"]
         @test input_didint(aggregated; ccc = ccc, agg = "cohort", covariates = ["x1", "x2"]).att_cohort ≈ without.att_cohort atol = 1e-10
     end
 end
@@ -63,7 +63,7 @@ end
     # every outcome changes no estimate.
     panel = copy(INTEGRATION_PANEL)
     panel.cat = [["u", "v", "w"][1 + mod(i, 3)] for i in 1:nrow(panel)]
-    in_cell = (panel.state .== "s06") .& (panel.year .== 2005)
+    in_cell = (panel.region .== "s06") .& (panel.year .== 2005)
     panel.cat[in_cell] = [["v", "w"][1 + mod(i, 2)] for i in 1:count(in_cell)]
     # The covariates kept in a cell: the pruning rule applied to the cell's centered covariates
     kept_in_cell(W) = DiDInt.prune_covariate_columns(W .- mean(W, dims = 1))[1]
@@ -107,7 +107,7 @@ end
     # just above 1. Its HC4 standard error is NaN, as for HC2 and HC3, and nothing errors.
     controls = ["s06", "s07", "s08", "s09", "s10", "s11", "s12"]
     for n_controls in 2:7, weighting in ["both", "none"]
-        data = filter(r -> r.state in vcat(INTEGRATION_TREATED, controls[1:n_controls]), INTEGRATION_PANEL)
+        data = filter(r -> r.region in vcat(INTEGRATION_TREATED, controls[1:n_controls]), INTEGRATION_PANEL)
         sgt = input_didint(data; hc = "hc4", weighting = weighting, agg = "sgt")
         @test all(isnan, sgt.se_att_sgt)
         @test isfinite(sgt.se_agg_att[1])
@@ -116,39 +116,39 @@ end
 end
 
 @testset "Treatment times outside the sample" begin
-    # A state treated at or before the first period is treated throughout: it is neither a
-    # treated state of the analysis nor a valid control, and its observations are dropped
+    # A region treated at or before the first period is treated throughout: it is neither a
+    # treated region of the analysis nor a valid control, and its observations are dropped
     times = [2004, 2004, 2006, 2006, 2001]
     always_treated = input_didint(; treatment_times = times, agg = "sgt")
-    without_s05 = input_didint(filter(r -> r.state != "s05", INTEGRATION_PANEL); treated_states = INTEGRATION_TREATED[1:4],
+    without_s05 = input_didint(filter(r -> r.region != "s05", INTEGRATION_PANEL); treated_regions = INTEGRATION_TREATED[1:4],
                                treatment_times = times[1:4], agg = "sgt")
     @test isequal(always_treated, without_s05)
-    as_control = input_didint(; treated_states = INTEGRATION_TREATED[1:4], treatment_times = times[1:4], agg = "sgt")
+    as_control = input_didint(; treated_regions = INTEGRATION_TREATED[1:4], treatment_times = times[1:4], agg = "sgt")
     @test maximum(abs.(always_treated.att_sgt .- as_control.att_sgt)) > 1e-6
-    @test_logs (:warn, r"treated at or before the first date") match_mode = :any didint("y", "state", "year", INTEGRATION_PANEL;
-        treated_states = INTEGRATION_TREATED, treatment_times = times, nperm = 9, seed = 1234)
+    @test_logs (:warn, r"treated at or before the first date") match_mode = :any didint("y", "region", "year", INTEGRATION_PANEL;
+        treated_regions = INTEGRATION_TREATED, treatment_times = times, nperm = 9, seed = 1234)
     # The same through start_date
     windowed = input_didint(; start_date = 2005, agg = "sgt")
-    @test Set(windowed.state) == Set(["s03", "s04", "s05"])
-    @test isequal(windowed, input_didint(filter(r -> !(r.state in ["s01", "s02"]) && r.year >= 2005, INTEGRATION_PANEL);
-                                         treated_states = ["s03", "s04", "s05"], treatment_times = [2006, 2006, 2007], agg = "sgt"))
+    @test Set(windowed.region) == Set(["s03", "s04", "s05"])
+    @test isequal(windowed, input_didint(filter(r -> !(r.region in ["s01", "s02"]) && r.year >= 2005, INTEGRATION_PANEL);
+                                         treated_regions = ["s03", "s04", "s05"], treatment_times = [2006, 2006, 2007], agg = "sgt"))
 
-    # A state treated after the last date is untreated throughout and serves as a control
+    # A region treated after the last date is untreated throughout and serves as a control
     dated = copy(INTEGRATION_PANEL)
     dated.date = Date.(dated.year)
-    run_dated(states, dates; kwargs...) = quiet_call() do
-        didint_table("y", "state", "date", dated; treated_states = states, treatment_times = dates, nperm = 9, seed = 1234,
+    run_dated(regions, dates; kwargs...) = quiet_call() do
+        didint_table("y", "region", "date", dated; treated_regions = regions, treatment_times = dates, nperm = 9, seed = 1234,
                      agg = "sgt", kwargs...)
     end
     dates = Date.(INPUT_TIMES)
     later = run_dated(INTEGRATION_TREATED, vcat(dates[1:4], Date(2008, 6, 1)))
     @test isequal(later, run_dated(INTEGRATION_TREATED[1:4], dates[1:4]))
-    @test !("s05" in later.state)
-    @test_logs (:warn, r"treated after the last date") match_mode = :any didint("y", "state", "date", dated;
-        treated_states = INTEGRATION_TREATED, treatment_times = vcat(dates[1:4], Date(2008, 6, 1)), nperm = 9, seed = 1234)
+    @test !("s05" in later.region)
+    @test_logs (:warn, r"treated after the last date") match_mode = :any didint("y", "region", "date", dated;
+        treated_regions = INTEGRATION_TREATED, treatment_times = vcat(dates[1:4], Date(2008, 6, 1)), nperm = 9, seed = 1234)
 
-    # No treated state within the sample
-    @test_throws r"None of the treated states" input_didint(; treated_states = ["s01"], treatment_times = [2001])
+    # No treated region within the sample
+    @test_throws r"None of the treated regions" input_didint(; treated_regions = ["s01"], treatment_times = [2001])
 end
 
 @testset "Automatic period length" begin
@@ -169,44 +169,44 @@ end
     spaced = transform(INTEGRATION_PANEL, :year => ByRow(relabel) => :year)
     yearly = input_didint(; agg = "sgt")
     five_yearly = quiet_call() do
-        didint("y", "state", "year", spaced; treated_states = INTEGRATION_TREATED, treatment_times = relabel.(INPUT_TIMES),
+        didint("y", "region", "year", spaced; treated_regions = INTEGRATION_TREATED, treatment_times = relabel.(INPUT_TIMES),
                agg = "sgt", nperm = 9, seed = 1234)
     end
     @test five_yearly.specs.period == "5 years"
     @test five_yearly.sub.att ≈ yearly.att_sgt atol = 1e-10
 end
 
-@testset "A treated state can only be listed once" begin
-    @test_throws r"listed more than once" input_didint(; treated_states = vcat(INTEGRATION_TREATED, "s01"), treatment_times = vcat(INPUT_TIMES, 2004))
-    @test_throws r"listed more than once" input_didint(; treated_states = vcat(INTEGRATION_TREATED, "s01"), treatment_times = vcat(INPUT_TIMES, 2005))
-    @test_throws r"same length" input_didint(; treated_states = INTEGRATION_TREATED, treatment_times = [2004, 2006])
+@testset "A treated region can only be listed once" begin
+    @test_throws r"listed more than once" input_didint(; treated_regions = vcat(INTEGRATION_TREATED, "s01"), treatment_times = vcat(INPUT_TIMES, 2004))
+    @test_throws r"listed more than once" input_didint(; treated_regions = vcat(INTEGRATION_TREATED, "s01"), treatment_times = vcat(INPUT_TIMES, 2005))
+    @test_throws r"same length" input_didint(; treated_regions = INTEGRATION_TREATED, treatment_times = [2004, 2006])
 
-    # A gvar column that is not constant within a state
+    # A gvar column that is not constant within a region
     panel = copy(INTEGRATION_PANEL)
-    panel.gvar = [get(INTEGRATION_COHORTS, s, 0) for s in panel.state]
-    panel.gvar[findfirst(panel.state .== "s01")] = 2005
-    @test_throws r"more than one value in the 'gvar' column" input_didint(panel; gvar = "gvar", treated_states = nothing, treatment_times = nothing)
+    panel.gvar = [get(INTEGRATION_COHORTS, s, 0) for s in panel.region]
+    panel.gvar[findfirst(panel.region .== "s01")] = 2005
+    @test_throws r"more than one value in the 'gvar' column" input_didint(panel; gvar = "gvar", treated_regions = nothing, treatment_times = nothing)
 end
 
-@testset "gvar columns: dates, and rows with a missing state" begin
+@testset "gvar columns: dates, and rows with a missing region" begin
     reference = input_didint(; agg = "sgt")
 
-    # A Date time column with a Date gvar column that is missing for never-treated states
+    # A Date time column with a Date gvar column that is missing for never-treated regions
     panel = copy(INTEGRATION_PANEL)
     panel.date = Date.(panel.year)
-    panel.gdate = [haskey(INTEGRATION_COHORTS, s) ? Date(INTEGRATION_COHORTS[s]) : missing for s in panel.state]
+    panel.gdate = [haskey(INTEGRATION_COHORTS, s) ? Date(INTEGRATION_COHORTS[s]) : missing for s in panel.region]
     dated = quiet_call() do
-        didint_table("y", "state", "date", panel; gvar = "gdate", agg = "sgt", nperm = 9, seed = 1234)
+        didint_table("y", "region", "date", panel; gvar = "gdate", agg = "sgt", nperm = 9, seed = 1234)
     end
     @test dated.att_sgt ≈ reference.att_sgt atol = 1e-10
 
-    # Rows with a missing state are dropped, with gvar as with treated_states
+    # Rows with a missing region are dropped, with gvar as with treated_regions
     panel = allowmissing(copy(INTEGRATION_PANEL))
-    panel.gvar = [get(INTEGRATION_COHORTS, s, 0) for s in panel.state]
+    panel.gvar = [get(INTEGRATION_COHORTS, s, 0) for s in panel.region]
     kept = trues(nrow(panel))
     kept[1:17:end] .= false
-    panel.state[.!kept] .= missing
-    with_gvar = input_didint(panel; gvar = "gvar", treated_states = nothing, treatment_times = nothing, agg = "sgt")
+    panel.region[.!kept] .= missing
+    with_gvar = input_didint(panel; gvar = "gvar", treated_regions = nothing, treatment_times = nothing, agg = "sgt")
     @test with_gvar.att_sgt ≈ input_didint(INTEGRATION_PANEL[kept, :]; agg = "sgt").att_sgt atol = 1e-10
 end
 
@@ -223,7 +223,7 @@ end
     panel = copy(INTEGRATION_PANEL)
     panel.date = Date.(panel.year)
     run_dated(date_format) = quiet_call() do
-        didint("y", "state", "date", panel; treated_states = INTEGRATION_TREATED, treatment_times = Date.(INPUT_TIMES),
+        didint("y", "region", "date", panel; treated_regions = INTEGRATION_TREATED, treatment_times = Date.(INPUT_TIMES),
                agg = "cohort", nperm = 9, seed = 1234, freq = "year", date_format = date_format)
     end
     lower = run_dated("yyyy-mm-dd")
@@ -234,7 +234,7 @@ end
     # String dates in the data and in treatment_times
     panel.text = string.(panel.year) .* "/06/15"
     text = quiet_call() do
-        didint_table("y", "state", "text", panel; treated_states = INTEGRATION_TREATED, treatment_times = string.(INPUT_TIMES) .* "/01/01",
+        didint_table("y", "region", "text", panel; treated_regions = INTEGRATION_TREATED, treatment_times = string.(INPUT_TIMES) .* "/01/01",
                      date_format = "yyyy/mm/dd", freq = "year", agg = "cohort", nperm = 9, seed = 1234)
     end
     @test text.att_cohort ≈ reference.att_cohort atol = 1e-10
@@ -242,43 +242,43 @@ end
 
 @testset "didint_plot() accepts the argument shapes that didint() accepts" begin
     plot(; kwargs...) = quiet_call() do
-        DiDInt.didint_plot("y", "state", "year", INTEGRATION_PANEL; kwargs...)
+        DiDInt.didint_plot("y", "region", "year", INTEGRATION_PANEL; kwargs...)
     end
     covariates = ["x1", "x2"]
     for plot_type in ["all", "event"]
-        vectors = plot(treated_states = ["s01", "s02"], treatment_times = [2004, 2004], plot_type = plot_type, covariates = covariates)
+        vectors = plot(treated_regions = ["s01", "s02"], treatment_times = [2004, 2004], plot_type = plot_type, covariates = covariates)
 
-        # A single treatment time for several treated states, and a single treated state
-        @test same_plot(plot(treated_states = ["s01", "s02"], treatment_times = 2004, plot_type = plot_type, covariates = covariates), vectors)
-        single = plot(treated_states = "s01", treatment_times = 2004, plot_type = plot_type, covariates = covariates)
-        @test same_plot(single, plot(treated_states = ["s01"], treatment_times = [2004], plot_type = plot_type, covariates = covariates))
+        # A single treatment time for several treated regions, and a single treated region
+        @test same_plot(plot(treated_regions = ["s01", "s02"], treatment_times = 2004, plot_type = plot_type, covariates = covariates), vectors)
+        single = plot(treated_regions = "s01", treatment_times = 2004, plot_type = plot_type, covariates = covariates)
+        @test same_plot(single, plot(treated_regions = ["s01"], treatment_times = [2004], plot_type = plot_type, covariates = covariates))
 
         # Covariates as symbols, or as a single name
-        @test same_plot(plot(treated_states = ["s01", "s02"], treatment_times = 2004, plot_type = plot_type, covariates = [:x1, :x2]), vectors)
-        @test same_plot(plot(treated_states = "s01", treatment_times = 2004, plot_type = plot_type, covariates = :x1),
-                        plot(treated_states = "s01", treatment_times = 2004, plot_type = plot_type, covariates = "x1"))
+        @test same_plot(plot(treated_regions = ["s01", "s02"], treatment_times = 2004, plot_type = plot_type, covariates = [:x1, :x2]), vectors)
+        @test same_plot(plot(treated_regions = "s01", treatment_times = 2004, plot_type = plot_type, covariates = :x1),
+                        plot(treated_regions = "s01", treatment_times = 2004, plot_type = plot_type, covariates = "x1"))
 
-        @test_throws r"same length" plot(treated_states = ["s01", "s02", "s03"], treatment_times = [2004, 2006], plot_type = plot_type)
-        @test_throws r"listed more than once" plot(treated_states = ["s01", "s01"], treatment_times = [2004, 2004], plot_type = plot_type)
+        @test_throws r"same length" plot(treated_regions = ["s01", "s02", "s03"], treatment_times = [2004, 2006], plot_type = plot_type)
+        @test_throws r"listed more than once" plot(treated_regions = ["s01", "s01"], treatment_times = [2004, 2004], plot_type = plot_type)
     end
-    @test_throws r"not a valid 'ccc' option" plot(treated_states = ["s01"], treatment_times = 2004, ccc = "homm")
+    @test_throws r"not a valid 'ccc' option" plot(treated_regions = ["s01"], treatment_times = 2004, ccc = "homm")
 
     # The caller's data is left as it was
     data = copy(INTEGRATION_PANEL)
     plot_data = quiet_call() do
-        DiDInt.didint_plot("y", "state", "year", data; treated_states = ["s01", "s02"], treatment_times = 2004, covariates = covariates)
+        DiDInt.didint_plot("y", "region", "year", data; treated_regions = ["s01", "s02"], treatment_times = 2004, covariates = covariates)
     end
     result = input_didint(data; covariates = covariates)
     @test isequal(data, INTEGRATION_PANEL) && names(data) == names(INTEGRATION_PANEL)
 end
 
-@testset "Randomization inference needs every state's long difference; jackknife with a single-state cohort" begin
-    # s1 is the only state treated in 2003 and is not observed in 2006. That period only
-    # matters for the 2005 cohort, where s1 could not stand in as a treated state: the
+@testset "Randomization inference needs every region's long difference; jackknife with a single-region cohort" begin
+    # s1 is the only region treated in 2003 and is not observed in 2006. That period only
+    # matters for the 2005 cohort, where s1 could not stand in as a treated region: the
     # randomization inference is not performed.
     cohorts = Dict("s1" => 2003, "s3" => 2005)
     data = small_panel(cohorts = cohorts, effect = 1.0, noise = 0.3)
-    gap = filter(r -> !(r.state == "s1" && r.year == 2006), data)
+    gap = filter(r -> !(r.region == "s1" && r.year == 2006), data)
     @test !ismissing(quiet_didint(data, cohorts; agg = "cohort").ri_pval_agg_att[1])
     with_gap = quiet_didint(gap, cohorts; agg = "cohort")
     @test all(ismissing, with_gap.ri_pval_att_cohort) && ismissing(with_gap.ri_pval_agg_att[1]) && ismissing(with_gap.nperm[1])
@@ -290,7 +290,7 @@ end
     # A p-value needs a finite estimate
     @test ismissing(DiDInt.ri_pvalue([0.1, -0.2], NaN)) && ismissing(DiDInt.ri_pvalue_kernel([0.1, -0.2, 0.3], NaN))
 
-    # Deleting the only treated state of a cohort leaves that cohort's ATT undefined, so it has
+    # Deleting the only treated region of a cohort leaves that cohort's ATT undefined, so it has
     # no jackknife SE, and the aggregate is defined over the other cohorts: its jackknife SE is
     # reported. Neither gives a warning.
     cohorts = Dict("s1" => 2003, "s2" => 2003, "s3" => 2005)
@@ -303,7 +303,7 @@ end
     end
     mentions_jackknife(messages) = any(m -> occursin("jackknife", lowercase(m)), messages)
     for agg in ["cohort", "simple", "time", "calendar"]
-        messages = warning_messages(() -> didint("y", "state", "year", data; treated_states = ["s1", "s2", "s3"],
+        messages = warning_messages(() -> didint("y", "region", "year", data; treated_regions = ["s1", "s2", "s3"],
                                                  treatment_times = [2003, 2003, 2005], agg = agg, nperm = 399, seed = 1234))
         @test !mentions_jackknife(messages)
     end
@@ -311,9 +311,9 @@ end
     @test !ismissing(result.jknifese_att_cohort[1]) && ismissing(result.jknifese_att_cohort[2])
     @test !ismissing(result.jknifese_agg_att[1]) && !ismissing(result.jknifepval_agg_att[1])
 
-    # The same for a policy with a single treated state and the pooled ATT across policies
+    # The same for a policy with a single treated region and the pooled ATT across policies
     policies = ["A", "A", "B"]
-    messages = warning_messages(() -> didint("y", "state", "year", data; treated_states = ["s1", "s2", "s3"],
+    messages = warning_messages(() -> didint("y", "region", "year", data; treated_regions = ["s1", "s2", "s3"],
                                              treatment_times = [2003, 2003, 2005], treated_policies = policies, agg = "policy",
                                              policy_aggregation = true, nperm = 399, seed = 1234))
     @test !mentions_jackknife(messages)

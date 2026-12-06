@@ -3,14 +3,14 @@
 #                                                                                         #
 #   Section 1: Least squares and HC covariance estimators                                 #
 #   Section 2: First-stage results beyond the lambdas (CovariateFit)                      #
-#   Section 3: The first stage: lambda_{s,t} for every state and period                   #
+#   Section 3: The first stage: lambda_{s,t} for every region and period                   #
 #   Section 4: The first stage with covariances, for edge-case standard errors            #
 #                                                                                         #
 # The first stage of DID-INT (Karim & Webb 2025, eq. 45) is the regression                #
 #   Y_i = sum_{s,t} lambda_{s,t} I(s,t) + f(X_i) + e_i,                                   #
-# where I(s,t) marks the observations of state s in period t (a "cell") and f(X) is       #
+# where I(s,t) marks the observations of region s in period t (a "cell") and f(X) is       #
 # linear in the covariates with slopes that are common to all cells ("hom"), vary by      #
-# state ("state"), by period ("time"), by state plus period ("add") or by cell ("int").   #
+# region ("region"), by period ("time"), by region plus period ("add") or by cell ("int").   #
 # lambda_{s,t} is the covariate-adjusted mean outcome of the cell.                        #
 ###########################################################################################
 
@@ -78,7 +78,7 @@ end
 # Section 2: First-stage results beyond the lambdas (CovariateFit)                        #
 ###########################################################################################
 
-# First-stage estimates other than the cell intercepts lambda, keyed by cell (state, period).
+# First-stage estimates other than the cell intercepts lambda, keyed by cell (region, period).
 # `slopes` holds the covariate slopes gamma_{s,t} implied by the ccc, in the order of
 # `covariates` (0 for a covariate dropped in that cell), and `xbar` the cell's covariate
 # means; the integrated long differences need both (Karim & Webb 2025, eqs. 46-47). For the
@@ -120,25 +120,25 @@ const IDENTIFICATION_RTOL = 1e-8
 
 
 ###########################################################################################
-# Section 3: The first stage: lambda_{s,t} for every state and period                     #
+# Section 3: The first stage: lambda_{s,t} for every region and period                     #
 ###########################################################################################
 
-# Columns that identify a cell: the state and the period (as a string)
-const CELL_COLUMNS = [:state_71X9yTx, :time_71X9yTx]
+# Columns that identify a cell: the region and the period (as a string)
+const CELL_COLUMNS = [:region_71X9yTx, :time_71X9yTx]
 
 function first_stage(data_working, ccc, covariates_to_include, hc, edgecase;
                      time_to_index = nothing, treatment_times = nothing, match_to_these_dates = nothing,
-                     treated_states = nothing, use_pre_controls = nothing, warn = true)
+                     treated_regions = nothing, use_pre_controls = nothing, warn = true)
 
     # Estimate lambda_{s,t} for every cell under the chosen ccc (Karim & Webb 2025, eq. 45).
     # Returns
-    #   lambda_df    one row per cell: state, time, lambda, lambda_index, ccc
+    #   lambda_df    one row per cell: region, time, lambda, lambda_index, ccc
     #   vcov_lambda  the covariance matrix of the lambdas, indexed by lambda_index. It is only
     #                computed with `edgecase`, for the cells that an edge-case standard error
     #                needs (zero elsewhere); otherwise it is `nothing`
     #   fit          the covariate slopes and covariate means of every cell (a CovariateFit)
     # The lambdas are not estimated from the one large regression. Under "int" each cell has
-    # its own regression. Under "hom", "state", "time" and "add" the slopes are estimated from
+    # its own regression. Under "hom", "region", "time" and "add" the slopes are estimated from
     # outcomes and covariates demeaned within cells (the Frisch-Waugh-Lovell theorem) and
     # lambda_{s,t} = ybar_{s,t} - gamma' xbar_{s,t}. Both give the lambdas of the large regression.
     # `warn = false` silences the warnings about collinear covariates (used when the first
@@ -146,8 +146,8 @@ function first_stage(data_working, ccc, covariates_to_include, hc, edgecase;
 
     # Covariate means of every cell
     fit = CovariateFit(String[string(cov) for cov in covariates_to_include])
-    for cell in groupby(data_working, [:state_71X9yTx, :time_dmG5fpM])
-        fit.xbar[(cell.state_71X9yTx[1], cell.time_dmG5fpM[1])] = Float64[mean(cell[!, Symbol(cov)]) for cov in covariates_to_include]
+    for cell in groupby(data_working, [:region_71X9yTx, :time_dmG5fpM])
+        fit.xbar[(cell.region_71X9yTx[1], cell.time_dmG5fpM[1])] = Float64[mean(cell[!, Symbol(cov)]) for cov in covariates_to_include]
     end
 
     # With covariates: the outcome and the covariates demeaned within cells, and the covariates
@@ -159,8 +159,8 @@ function first_stage(data_working, ccc, covariates_to_include, hc, edgecase;
         kept, null_space = kept_covariates(data_working, ccc, fit.covariates; warn = warn)
         # Under "int": what the cells that drop covariates leave undetermined, for the check
         # of which ATT(s,t)'s that affects (warn_dropped_covariates_int)
-        for ((state, time), basis) in null_space
-            fit.null_space[(state, Date(time))] = basis
+        for ((region, time), basis) in null_space
+            fit.null_space[(region, Date(time))] = basis
         end
         append!(fit.covariate_scale, Float64[sqrt(mean(abs2, data_working[!, Symbol(cov)])) for cov in covariates_to_include])
     end
@@ -169,7 +169,7 @@ function first_stage(data_working, ccc, covariates_to_include, hc, edgecase;
     # their lambdas and the covariances of their lambdas from first_stage_edgecase, together
     # with every cell that shares slopes with them. The other cells go through the regular
     # procedure below, which is cheaper.
-    edgecase_cells = edgecase ? find_edgecase_cells(data_working, treated_states, treatment_times, time_to_index,
+    edgecase_cells = edgecase ? find_edgecase_cells(data_working, treated_regions, treatment_times, time_to_index,
                                                     match_to_these_dates, use_pre_controls) : nothing
     has_edgecase = !isnothing(edgecase_cells)
     if has_edgecase
@@ -178,7 +178,7 @@ function first_stage(data_working, ccc, covariates_to_include, hc, edgecase;
         n_cells = nrow(skeleton)
         skeleton.lambda = fill(NaN, n_cells)
         skeleton.lambda_index = 1:n_cells
-        rename!(skeleton, :state_71X9yTx => :state, :time_71X9yTx => :time)
+        rename!(skeleton, :region_71X9yTx => :region, :time_71X9yTx => :time)
         vcov_lambda = fill(0.0, n_cells, n_cells)
 
         in_edgecase = edgecase_rows(data_working, ccc, edgecase_cells)
@@ -192,16 +192,16 @@ function first_stage(data_working, ccc, covariates_to_include, hc, edgecase;
         lambda_df = cell_lambdas!(fit, data_working, ccc, covariates_to_include, kept; warn = warn)
         sort!(lambda_df, CELL_COLUMNS)
         lambda_df.lambda_index = 1:nrow(lambda_df)
-        rename!(lambda_df, :state_71X9yTx => :state, :time_71X9yTx => :time)
-        select!(lambda_df, [:state, :time, :lambda, :lambda_index])
+        rename!(lambda_df, :region_71X9yTx => :region, :time_71X9yTx => :time)
+        select!(lambda_df, [:region, :time, :lambda, :lambda_index])
     end
 
     # With an edge case, put the regular procedure's lambdas into the table of all cells
     if has_edgecase
         if !isempty(data_working)
-            position = Dict((skeleton.state[i], skeleton.time[i]) => i for i in 1:nrow(skeleton))
+            position = Dict((skeleton.region[i], skeleton.time[i]) => i for i in 1:nrow(skeleton))
             for row in eachrow(lambda_df)
-                skeleton.lambda[position[(row.state, row.time)]] = row.lambda
+                skeleton.lambda[position[(row.region, row.time)]] = row.lambda
             end
         end
         lambda_df = skeleton
@@ -225,7 +225,7 @@ function cell_lambdas!(fit::CovariateFit, data, ccc, covariates_to_include, kept
         # No covariate adjustment (ccc = "none" is used by didint_plot): lambda is the cell
         # mean of the outcome
         return combine(groupby(data, CELL_COLUMNS)) do df
-            fit.slopes[(df.state_71X9yTx[1], df.time_dmG5fpM[1])] = zeros(length(covariates_to_include))
+            fit.slopes[(df.region_71X9yTx[1], df.time_dmG5fpM[1])] = zeros(length(covariates_to_include))
             DataFrame(lambda = [mean(Float64.(collect(df.outcome_71X9yTx)))])
         end
     else
@@ -242,7 +242,7 @@ function cell_lambdas_int!(fit::CovariateFit, data, covariates_to_include, kept)
     return combine(groupby(data, CELL_COLUMNS)) do df
         y = Float64.(collect(df.outcome_71X9yTx))
         gamma = zeros(length(covariates_to_include))
-        cell_kept = get(kept, (df.state_71X9yTx[1], df.time_71X9yTx[1]), Int[])
+        cell_kept = get(kept, (df.region_71X9yTx[1], df.time_71X9yTx[1]), Int[])
         if isempty(cell_kept)
             X = ones(nrow(df), 1)
             beta = X \ y
@@ -251,18 +251,18 @@ function cell_lambdas_int!(fit::CovariateFit, data, covariates_to_include, kept)
             beta = X \ y
             gamma[cell_kept] = beta[2:end]
         end
-        fit.slopes[(df.state_71X9yTx[1], df.time_dmG5fpM[1])] = gamma
+        fit.slopes[(df.region_71X9yTx[1], df.time_dmG5fpM[1])] = gamma
         DataFrame(lambda = [beta[1]])
     end
 end
 
 function cell_lambdas_fwl!(fit::CovariateFit, data, ccc, covariates_to_include, kept; warn = true)
 
-    # ccc = "hom", "state", "time" or "add": the slopes are shared across cells. By the
+    # ccc = "hom", "region", "time" or "add": the slopes are shared across cells. By the
     # Frisch-Waugh-Lovell theorem they can be estimated from the outcome and the covariates
     # demeaned within cells (which removes the cell dummies), and then
     #   lambda_{s,t} = ybar_{s,t} - gamma_{s,t}' xbar_{s,t}
-    # with gamma_{s,t} the slopes that apply to the cell: gamma ("hom"), gamma_s ("state"),
+    # with gamma_{s,t} the slopes that apply to the cell: gamma ("hom"), gamma_s ("region"),
     # gamma_t ("time") or gamma_s + gamma_t ("add"). `data` holds the demeaned outcome and
     # covariates (see with_demeaned_columns).
     demeaned_covs = demeaned_name.(covariates_to_include)
@@ -271,43 +271,43 @@ function cell_lambdas_fwl!(fit::CovariateFit, data, ccc, covariates_to_include, 
                          :outcome_71X9yTx => (y -> mean(y)) => :cell_mean_y,
                          [Symbol(cov) => (x -> mean(skipmissing(x))) => Symbol("cell_mean_" * cov) for cov in covariates_to_include]...)
 
-    # Slopes of one slope block ("hom", "state", "time"), from the regression of the demeaned
+    # Slopes of one slope block ("hom", "region", "time"), from the regression of the demeaned
     # outcome on the block's kept covariates, demeaned; there is no intercept, as both sides
     # are demeaned. The kept covariates are linearly independent, so the least-squares
     # solution is unique. A covariate that is not kept has slope 0.
     function estimate_slopes(df)
         slopes = zeros(length(covariates_to_include))
-        block_kept = kept[slope_block(ccc, df.state_71X9yTx[1], df.time_71X9yTx[1])]
+        block_kept = kept[slope_block(ccc, df.region_71X9yTx[1], df.time_71X9yTx[1])]
         if !isempty(block_kept)
             slopes[block_kept] = qr(Matrix{Float64}(df[:, demeaned_covs[block_kept]])) \ df.outcome_demeaned_71X9yTx
         end
         return slopes
     end
 
-    # cell_slopes(state, time) gives the slope vectors that apply to a cell (two for "add")
+    # cell_slopes(region, time) gives the slope vectors that apply to a cell (two for "add")
     if ccc == "hom"
         gamma = estimate_slopes(data)
-        cell_slopes = (state, time) -> (gamma,)
-    elseif ccc == "state"
-        gamma_by_state = Dict(df.state_71X9yTx[1] => estimate_slopes(df) for df in groupby(data, :state_71X9yTx))
-        cell_slopes = (state, time) -> (gamma_by_state[state],)
+        cell_slopes = (region, time) -> (gamma,)
+    elseif ccc == "region"
+        gamma_by_region = Dict(df.region_71X9yTx[1] => estimate_slopes(df) for df in groupby(data, :region_71X9yTx))
+        cell_slopes = (region, time) -> (gamma_by_region[region],)
     elseif ccc == "time"
         gamma_by_time = Dict(df.time_71X9yTx[1] => estimate_slopes(df) for df in groupby(data, :time_71X9yTx))
-        cell_slopes = (state, time) -> (gamma_by_time[time],)
+        cell_slopes = (region, time) -> (gamma_by_time[time],)
     elseif ccc == "add"
         additive = estimate_additive_slopes(data, demeaned_covs; null_space = warn)
-        cell_slopes = (state, time) -> (additive.gamma_states[:, additive.state_idx[state]],
+        cell_slopes = (region, time) -> (additive.gamma_regions[:, additive.region_idx[region]],
                                         additive.gamma_times[:, additive.time_idx[time]])
-        # What the data leave undetermined beyond the split of the slopes between states and periods
+        # What the data leave undetermined beyond the split of the slopes between regions and periods
         warn && additive_lambda_shifts!(fit, additive, cell_means, covariates_to_include)
     end
 
     lambdas = Vector{Float64}(undef, nrow(cell_means))
     for (i, row) in enumerate(eachrow(cell_means))
         xmeans = Float64[row[Symbol("cell_mean_" * cov)] for cov in covariates_to_include]
-        slopes = cell_slopes(row.state_71X9yTx, row.time_71X9yTx)
+        slopes = cell_slopes(row.region_71X9yTx, row.time_71X9yTx)
         lambdas[i] = foldl((lambda, gamma) -> lambda - dot(gamma, xmeans), slopes; init = row.cell_mean_y)
-        fit.slopes[(row.state_71X9yTx, row.date)] = length(slopes) == 1 ? slopes[1] : slopes[1] .+ slopes[2]
+        fit.slopes[(row.region_71X9yTx, row.date)] = length(slopes) == 1 ? slopes[1] : slopes[1] .+ slopes[2]
     end
     lambda_df = select(cell_means, CELL_COLUMNS)
     lambda_df.lambda = lambdas
@@ -316,11 +316,11 @@ end
 
 function estimate_additive_slopes(demeaned, demeaned_covs; null_space = true)
 
-    # ccc = "add": state slopes gamma_s and period slopes gamma_t are estimated jointly, from the
+    # ccc = "add": region slopes gamma_s and period slopes gamma_t are estimated jointly, from the
     # regression of the demeaned outcome on a sparse design with one block of covariate columns
-    # per state followed by one per period. An observation of state s in period t has its
+    # per region followed by one per period. An observation of region s in period t has its
     # demeaned covariates in the block of s and in the block of t.
-    # This design is always rank deficient: adding a constant to every state's slope of a
+    # This design is always rank deficient: adding a constant to every region's slope of a
     # covariate and subtracting it from every period's slope leaves the slope of every cell,
     # gamma_s + gamma_t, unchanged. Every least-squares solution therefore gives the same
     # lambdas, and no covariate is dropped. The system is solved by a sparse QR decomposition
@@ -328,28 +328,28 @@ function estimate_additive_slopes(demeaned, demeaned_covs; null_space = true)
     # deficient design it returns a basic solution: the coefficients of the columns that it
     # finds linearly dependent on others are set to zero. It is not the minimum-norm solution.
     # Returns
-    #   gamma_states, gamma_times  the slopes, as matrices with one column per state and period
-    #   state_idx, time_idx        the column of each state and period
+    #   gamma_regions, gamma_times  the slopes, as matrices with one column per region and period
+    #   region_idx, time_idx        the column of each region and period
     #   null_space                 a basis of the directions in which the solution can move
     #                              without changing the fit, one per column (only computed with
     #                              `null_space = true`; additive_lambda_shifts! uses it)
     #   rank, expected_rank        the rank of the design and the rank that the split between
-    #                              states and periods alone would leave
-    states = sort(unique(demeaned.state_71X9yTx))
+    #                              regions and periods alone would leave
+    regions = sort(unique(demeaned.region_71X9yTx))
     times = sort(unique(demeaned.time_71X9yTx))
-    state_idx = Dict(s => i for (i, s) in enumerate(states))
+    region_idx = Dict(s => i for (i, s) in enumerate(regions))
     time_idx = Dict(t => i for (i, t) in enumerate(times))
     n, ncovs = nrow(demeaned), length(demeaned_covs)
 
-    row_state = [state_idx[s] for s in demeaned.state_71X9yTx]
+    row_region = [region_idx[s] for s in demeaned.region_71X9yTx]
     row_time = [time_idx[t] for t in demeaned.time_71X9yTx]
     rows = Int[]; cols = Int[]; vals = Float64[]
     for (j, cov) in enumerate(demeaned_covs)
         x = Float64.(demeaned[!, Symbol(cov)])
-        append!(rows, 1:n); append!(cols, (row_state .- 1) .* ncovs .+ j);                          append!(vals, x)
-        append!(rows, 1:n); append!(cols, length(states) * ncovs .+ (row_time .- 1) .* ncovs .+ j); append!(vals, x)
+        append!(rows, 1:n); append!(cols, (row_region .- 1) .* ncovs .+ j);                          append!(vals, x)
+        append!(rows, 1:n); append!(cols, length(regions) * ncovs .+ (row_time .- 1) .* ncovs .+ j); append!(vals, x)
     end
-    n_columns = (length(states) + length(times)) * ncovs
+    n_columns = (length(regions) + length(times)) * ncovs
     Z = dropzeros!(sparse(rows, cols, vals, n, n_columns))
 
     # Without any within-cell variation in the covariates there is nothing to solve for (and
@@ -368,7 +368,7 @@ function estimate_additive_slopes(demeaned, demeaned_covs; null_space = true)
         # collinear with another, would count as a genuine covariate and its fit to that noise
         # would change from one platform to another.) Scaling the columns changes neither the
         # fitted values nor the lambdas; the slopes and the null space are scaled back.
-        # (a column of zeros, a covariate without within-cell variation in that state or
+        # (a column of zeros, a covariate without within-cell variation in that region or
         # period, keeps scale 1)
         column_norms = [norm(view(nonzeros(Z), nzrange(Z, j))) for j in 1:n_columns]
         column_scale = [column_norm > 0 ? 1 / column_norm : 1.0 for column_norm in column_norms]
@@ -378,16 +378,16 @@ function estimate_additive_slopes(demeaned, demeaned_covs; null_space = true)
         directions = null_space ? column_scale .* sparse_qr_null_space(Zqr, n_columns) : zeros(n_columns, 0)
     end
 
-    # The split between states and periods costs one rank per covariate and per connected
-    # component of the graph that links each state to the periods it is observed in (one
-    # component, unless the panel falls apart into groups of states observed in disjoint sets
+    # The split between regions and periods costs one rank per covariate and per connected
+    # component of the graph that links each region to the periods it is observed in (one
+    # component, unless the panel falls apart into groups of regions observed in disjoint sets
     # of periods)
-    components = null_space ? count_panel_components(demeaned.state_71X9yTx, demeaned.time_71X9yTx) : 1
-    expected_rank = ncovs * (length(states) + length(times) - components)
+    components = null_space ? count_panel_components(demeaned.region_71X9yTx, demeaned.time_71X9yTx) : 1
+    expected_rank = ncovs * (length(regions) + length(times) - components)
 
-    return (gamma_states = reshape(gamma[1:length(states)*ncovs], ncovs, length(states)),
-            gamma_times = reshape(gamma[length(states)*ncovs+1:end], ncovs, length(times)),
-            state_idx = state_idx, time_idx = time_idx, null_space = directions,
+    return (gamma_regions = reshape(gamma[1:length(regions)*ncovs], ncovs, length(regions)),
+            gamma_times = reshape(gamma[length(regions)*ncovs+1:end], ncovs, length(times)),
+            region_idx = region_idx, time_idx = time_idx, null_space = directions,
             rank = rank_found, expected_rank = expected_rank)
 end
 
@@ -419,7 +419,7 @@ function additive_lambda_shifts!(fit::CovariateFit, additive, cell_means, covari
     # ccc = "add": find the directions in which the least-squares solution is undetermined and
     # that change the lambdas, and record them in `fit`.
     # Moving the solution along a null-space direction d changes the slopes of cell (s,t) by
-    # d_s + d_t and its lambda by -(d_s + d_t)' xbar_{s,t}. For the split between states and
+    # d_s + d_t and its lambda by -(d_s + d_t)' xbar_{s,t}. For the split between regions and
     # periods d_s + d_t = 0 in every cell, so the lambdas do not change: that direction is
     # harmless and is skipped. Any other direction changes some lambdas; whether it changes
     # an ATT is checked once the ATT(s,t)'s are known (warn_additive_identification).
@@ -427,23 +427,23 @@ function additive_lambda_shifts!(fit::CovariateFit, additive, cell_means, covari
     # sum_i w_i scale_i, with w_i the largest entry of d for covariate i and scale_i the root
     # mean square of covariate i over the data. The covariates recorded as involved are those
     # whose own term of the change, (d_s + d_t)_i xbar_i, exceeds the same threshold in some cell.
-    n_states, p = length(additive.state_idx), length(covariates_to_include)
-    # Covariate means of every cell (one column per cell), and each cell's state and period
+    n_regions, p = length(additive.region_idx), length(covariates_to_include)
+    # Covariate means of every cell (one column per cell), and each cell's region and period
     xbar = permutedims(Matrix{Float64}(cell_means[:, [Symbol("cell_mean_" * cov) for cov in covariates_to_include]]))
-    state_of_cell = [additive.state_idx[s] for s in cell_means.state_71X9yTx]
+    region_of_cell = [additive.region_idx[s] for s in cell_means.region_71X9yTx]
     time_of_cell = [additive.time_idx[t] for t in cell_means.time_71X9yTx]
     for direction in eachcol(additive.null_space)
-        d_states = reshape(direction[1:n_states*p], p, n_states)
-        d_times = reshape(direction[n_states*p+1:end], p, :)
-        weight = vec(max.(maximum(abs, d_states, dims = 2), maximum(abs, d_times, dims = 2)))
+        d_regions = reshape(direction[1:n_regions*p], p, n_regions)
+        d_times = reshape(direction[n_regions*p+1:end], p, :)
+        weight = vec(max.(maximum(abs, d_regions, dims = 2), maximum(abs, d_times, dims = 2)))
 
         # Each covariate's term of the change in every cell's lambda, and the changes themselves
-        terms = (d_states[:, state_of_cell] .+ d_times[:, time_of_cell]) .* xbar
+        terms = (d_regions[:, region_of_cell] .+ d_times[:, time_of_cell]) .* xbar
         shifts = -vec(sum(terms, dims = 1))
         threshold = IDENTIFICATION_RTOL * dot(weight, fit.covariate_scale)
         if maximum(abs, shifts) > threshold
             involved = covariates_to_include[vec(maximum(abs, terms, dims = 2)) .> threshold]
-            shift = Dict(zip(zip(cell_means.state_71X9yTx, cell_means.date), shifts))
+            shift = Dict(zip(zip(cell_means.region_71X9yTx, cell_means.date), shifts))
             push!(fit.lambda_shifts, (shift = shift, covariates = String.(involved)))
         end
     end
@@ -453,10 +453,10 @@ function additive_lambda_shifts!(fit::CovariateFit, additive, cell_means, covari
     return nothing
 end
 
-function count_panel_components(states, times)
+function count_panel_components(regions, times)
 
-    # Number of connected components of the graph whose nodes are the states and the periods,
-    # with a link between a state and every period it is observed in (union-find)
+    # Number of connected components of the graph whose nodes are the regions and the periods,
+    # with a link between a region and every period it is observed in (union-find)
     parent = Dict{Any, Any}()
     function root(node)
         while parent[node] != node
@@ -464,8 +464,8 @@ function count_panel_components(states, times)
         end
         return node
     end
-    for (state, time) in unique(zip(states, times))
-        a = root(get!(parent, (:state, state), (:state, state)))
+    for (region, time) in unique(zip(regions, times))
+        a = root(get!(parent, (:region, region), (:region, region)))
         b = root(get!(parent, (:time, time), (:time, time)))
         parent[a] = b
     end
@@ -486,7 +486,7 @@ function with_demeaned_columns(data, covariates)
     # `data` with two kinds of added columns: the outcome demeaned within cells (outcome_demeaned_71X9yTx)
     # and every covariate demeaned within cells (named by demeaned_name). The existing columns
     # are shared with `data`, not copied.
-    # A covariate that does not vary within a cell (for example one measured at the state-period
+    # A covariate that does not vary within a cell (for example one measured at the region-period
     # level) is absorbed by the cell dummies. Its demeaned values are set to exactly zero:
     # subtracting the mean of identical values can leave rounding noise of about 1e-17, and a
     # regression on a column of pure rounding noise returns an arbitrary slope.
@@ -509,23 +509,23 @@ function with_demeaned_columns(data, covariates)
 end
 
 # The slope block of a cell: the observations that share one set of covariate slopes are all
-# the data ("hom"), a state ("state"), a period ("time") or a cell ("int")
-function slope_block(ccc, state, time)
-    return ccc == "hom" ? ("", "") : ccc == "state" ? (state, "") : ccc == "time" ? ("", time) : (state, time)
+# the data ("hom"), a region ("region"), a period ("time") or a cell ("int")
+function slope_block(ccc, region, time)
+    return ccc == "hom" ? ("", "") : ccc == "region" ? (region, "") : ccc == "time" ? ("", time) : (region, time)
 end
 
 function kept_covariates(data, ccc, covariates; warn = true)
 
-    # The covariates that each slope block keeps under ccc = "hom", "state", "time" and "int",
+    # The covariates that each slope block keeps under ccc = "hom", "region", "time" and "int",
     # as positions in `covariates`, keyed by slope_block. `data` holds the covariates demeaned
     # within cells (see with_demeaned_columns).
     # When the demeaned covariates of a block are linearly dependent, its slopes, and with them
     # the lambdas, are not determined by the data. The ATTs would only be unaffected if the
-    # lambdas could change by amounts that are additive in state and period, which cancel in
+    # lambdas could change by amounts that are additive in region and period, which cancel in
     # the long differences; collinear covariates do not have that form in general. Redundant
     # covariates are therefore dropped, by the rule of prune_covariate_columns, and have slope
     # 0 in that block.
-    # Under "hom", "state" and "time" a warning names every covariate that was dropped although
+    # Under "hom", "region" and "time" a warning names every covariate that was dropped although
     # it varies within cells.
     # Under "int" the block is a cell and demeaning within the cell is centering at the cell
     # means, as needed for a regression with an intercept: covariates can be collinear with the
@@ -538,14 +538,14 @@ function kept_covariates(data, ccc, covariates; warn = true)
     # ccc = "add" keeps every covariate (see estimate_additive_slopes).
     kept = Dict{Tuple{String, String}, Vector{Int}}()
     null_space = Dict{Tuple{String, String}, Matrix{Float64}}()
-    ccc in ("hom", "state", "time", "int") || return kept, null_space
+    ccc in ("hom", "region", "time", "int") || return kept, null_space
 
     X = Matrix{Float64}(data[:, demeaned_name.(covariates)])
-    block_columns = ccc == "state" ? [:state_71X9yTx] : ccc == "time" ? [:time_71X9yTx] : CELL_COLUMNS
+    block_columns = ccc == "region" ? [:region_71X9yTx] : ccc == "time" ? [:time_71X9yTx] : CELL_COLUMNS
     blocks = ccc == "hom" ? [collect(1:nrow(data))] : [parentindices(block)[1] for block in groupby(data, block_columns)]
     collinear_blocks = [Tuple{String, String}[] for _ in covariates]
     for rows in blocks
-        block = slope_block(ccc, data.state_71X9yTx[rows[1]], data.time_71X9yTx[rows[1]])
+        block = slope_block(ccc, data.region_71X9yTx[rows[1]], data.time_71X9yTx[rows[1]])
         kept[block], collinear = prune_covariate_columns(view(X, rows, :))
         for j in collinear
             push!(collinear_blocks[j], block)
@@ -618,9 +618,9 @@ end
 function warn_collinear_covariates(covariates, collinear_blocks, ccc)
 
     # One warning that names every covariate dropped as collinear and where it was dropped
-    # (ccc = "hom", "state" and "time")
+    # (ccc = "hom", "region" and "time")
     any(!isempty, collinear_blocks) || return nothing
-    where_label(block) = ccc == "state" ? "state $(block[1])" : "period $(block[2])"
+    where_label(block) = ccc == "region" ? "region $(block[1])" : "period $(block[2])"
     descriptions = String[]
     for (cov, blocks) in zip(covariates, collinear_blocks)
         isempty(blocks) && continue
@@ -646,30 +646,30 @@ end
 # An ATT(s,t) with a single control c is a combination of the lambdas of four cells,      #
 # (s, r1), (s, t), (c, r1) and (c, t), and its edge-case standard error needs their       #
 # covariances. Those come from regressions of the outcome on cell dummies and the         #
-# covariates, in blocks that follow the ccc: one regression per cell ("int"), per state   #
-# ("state"), per period ("time") or a single one ("hom").                                 #
+# covariates, in blocks that follow the ccc: one regression per cell ("int"), per region   #
+# ("region"), per period ("time") or a single one ("hom").                                 #
 ###########################################################################################
 
-function find_edgecase_cells(data_working, treated_states, treatment_times, time_to_index, match_to_these_dates, use_pre_controls)
+function find_edgecase_cells(data_working, treated_regions, treatment_times, time_to_index, match_to_these_dates, use_pre_controls)
 
-    # The cells (state, period) behind every ATT(s,t) that has exactly one valid control,
-    # whatever the agg: for treated state s, period t and control c, the cells (s, r1), (s, t),
+    # The cells (region, period) behind every ATT(s,t) that has exactly one valid control,
+    # whatever the agg: for treated region s, period t and control c, the cells (s, r1), (s, t),
     # (c, r1) and (c, t). Returns nothing if there is no such ATT(s,t).
-    observed = Set(zip(data_working.state_71X9yTx, data_working.time_dmG5fpM))
-    states = unique(data_working.state_71X9yTx)
-    treated_time_map = Dict(state => treatment_times[i] for (i, state) in enumerate(treated_states))
-    out_states = eltype(states)[]
+    observed = Set(zip(data_working.region_71X9yTx, data_working.time_dmG5fpM))
+    regions = unique(data_working.region_71X9yTx)
+    treated_time_map = Dict(region => treatment_times[i] for (i, region) in enumerate(treated_regions))
+    out_regions = eltype(regions)[]
     out_times  = eltype(match_to_these_dates)[]
-    for (i, trt_state) in enumerate(treated_states)
+    for (i, trt_region) in enumerate(treated_regions)
         g = treatment_times[i]
         r1 = match_to_these_dates[time_to_index[g] - 1]
         for t in match_to_these_dates[match_to_these_dates .>= g]
-            ((trt_state, t) in observed && (trt_state, r1) in observed) || continue
+            ((trt_region, t) in observed && (trt_region, r1) in observed) || continue
 
-            # Valid controls: never-treated states and, with use_pre_controls, states not yet
+            # Valid controls: never-treated regions and, with use_pre_controls, regions not yet
             # treated at t, observed in both t and r1
-            valid_controls = eltype(states)[]
-            for cs in states
+            valid_controls = eltype(regions)[]
+            for cs in regions
                 cs_time = get(treated_time_map, cs, nothing)
                 is_control = isnothing(cs_time) || (use_pre_controls && t < cs_time)
                 if is_control && ((cs, t) in observed) && ((cs, r1) in observed)
@@ -678,28 +678,28 @@ function find_edgecase_cells(data_working, treated_states, treatment_times, time
             end
             if length(valid_controls) == 1
                 cs = valid_controls[1]
-                push!(out_states, trt_state, trt_state, cs, cs)
+                push!(out_regions, trt_region, trt_region, cs, cs)
                 push!(out_times,  r1,        t,         r1, t)
             end
         end
     end
-    return isempty(out_states) ? nothing : unique(DataFrame(state = out_states, time = out_times))
+    return isempty(out_regions) ? nothing : unique(DataFrame(region = out_regions, time = out_times))
 end
 
 function edgecase_rows(data_working, ccc, edgecase_cells)
 
     # Observations that go through first_stage_edgecase: those of the edge-case cells, and of
     # every cell that shares slopes with one of them (all cells under "hom", the cells of the
-    # same state under "state", of the same period under "time")
+    # same region under "region", of the same period under "time")
     if ccc == "hom"
         return trues(nrow(data_working))
-    elseif ccc == "state"
-        return in.(data_working.state_71X9yTx, Ref(unique(edgecase_cells.state)))
+    elseif ccc == "region"
+        return in.(data_working.region_71X9yTx, Ref(unique(edgecase_cells.region)))
     elseif ccc == "time"
         return in.(data_working.time_dmG5fpM, Ref(unique(edgecase_cells.time)))
     elseif ccc == "int"
-        cells = Set(zip(edgecase_cells.state, edgecase_cells.time))
-        return [cell in cells for cell in zip(data_working.state_71X9yTx, data_working.time_dmG5fpM)]
+        cells = Set(zip(edgecase_cells.region, edgecase_cells.time))
+        return [cell in cells for cell in zip(data_working.region_71X9yTx, data_working.time_dmG5fpM)]
     end
 end
 
@@ -716,7 +716,7 @@ function first_stage_edgecase(data_working, ccc, covariates_to_include, lambda_d
 
     # Position of each cell in lambda_df and vcov_lambda (lambda_df.time is still a string here,
     # as is data_working.time_71X9yTx)
-    cell_id_map = Dict((lambda_df.state[i], lambda_df.time[i]) =>
+    cell_id_map = Dict((lambda_df.region[i], lambda_df.time[i]) =>
                        lambda_df.lambda_index[i] for i in 1:n_lambda)
 
     # Regression of one block. Returns the covariance matrix of its lambdas, their positions
@@ -724,7 +724,7 @@ function first_stage_edgecase(data_working, ccc, covariates_to_include, lambda_d
     function block_regression(sub_df; int = false)
         n_sub = nrow(sub_df)
 
-        cells_seen = sort(unique([(sub_df.state_71X9yTx[i], sub_df.time_71X9yTx[i])
+        cells_seen = sort(unique([(sub_df.region_71X9yTx[i], sub_df.time_71X9yTx[i])
                                   for i in 1:n_sub]))
         local_idx  = Dict(c => i for (i, c) in enumerate(cells_seen))
         n_cells    = length(cells_seen)
@@ -733,14 +733,14 @@ function first_stage_edgecase(data_working, ccc, covariates_to_include, lambda_d
         # Cell dummies
         D_block = zeros(n_sub, n_cells)
         for i in 1:n_sub
-            ci = local_idx[(sub_df.state_71X9yTx[i], sub_df.time_71X9yTx[i])]
+            ci = local_idx[(sub_df.region_71X9yTx[i], sub_df.time_71X9yTx[i])]
             D_block[i, ci] = 1.0
         end
 
         # Covariates in the regression: the ones that the block keeps. The others either do not
         # vary within any cell of the block (the cell dummies absorb them) or are collinear
         # with covariates listed before them.
-        kept_positions = get(kept, slope_block(ccc, sub_df.state_71X9yTx[1], sub_df.time_71X9yTx[1]), Int[])
+        kept_positions = get(kept, slope_block(ccc, sub_df.region_71X9yTx[1], sub_df.time_71X9yTx[1]), Int[])
         Z = isempty(kept_positions) ? D_block :
             hcat(D_block, Matrix{Float64}(sub_df[:, covariates_to_include[kept_positions]]))
 
@@ -758,7 +758,7 @@ function first_stage_edgecase(data_working, ccc, covariates_to_include, lambda_d
             V = fill(NaN, n_cells, n_cells)
         end
 
-        # Record the slopes of every cell in the block: common to the block for "hom", "state"
+        # Record the slopes of every cell in the block: common to the block for "hom", "region"
         # and "time", the cell's own for "int"
         gamma = zeros(length(covariates_to_include))
         gamma[kept_positions] = β[n_cells+1:end]
@@ -797,8 +797,8 @@ function first_stage_edgecase(data_working, ccc, covariates_to_include, lambda_d
             place_block!(block_regression(grp, int = true)...)
         end
 
-    elseif ccc == "state"
-        for grp in groupby(data_working, :state_71X9yTx)
+    elseif ccc == "region"
+        for grp in groupby(data_working, :region_71X9yTx)
             place_block!(block_regression(grp)...)
         end
 

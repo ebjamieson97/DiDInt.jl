@@ -1,21 +1,21 @@
 # Tests of policies and the policy aggregations.
 # The panel is test/data/didintpy_panel.csv: cohorts 2004 (s01, s02), 2006 (s03, s04), 2007 (s05)
-# and seven never-treated states.
+# and seven never-treated regions.
 
 using Dates
 using Random
 using Statistics
 
-const POLICY_PANEL = CSV.read(joinpath(@__DIR__, "data", "didintpy_panel.csv"), DataFrame)
+const POLICY_PANEL = rename!(CSV.read(joinpath(@__DIR__, "data", "didintpy_panel.csv"), DataFrame), :state => :region)
 const POLICY_TREATED = ["s01", "s02", "s03", "s04", "s05"]
 const POLICY_TIMES = [2004, 2004, 2006, 2006, 2007]
 # Policy A: s01, s02 (2004) and s05 (2007); policy B: s03, s04 (2006)
 const POLICY_LABELS = ["A", "A", "B", "B", "A"]
 const POLICY_AGGS = ["policy", "policy_gt", "policy_cohort", "policy_calendar", "policy_time"]
 
-function policy_didint(; data = POLICY_PANEL, treated_states = POLICY_TREATED, treatment_times = POLICY_TIMES, kwargs...)
+function policy_didint(; data = POLICY_PANEL, treated_regions = POLICY_TREATED, treatment_times = POLICY_TIMES, kwargs...)
     return Base.CoreLogging.with_logger(Base.CoreLogging.NullLogger()) do
-        didint_table("y", "state", "year", data; treated_states = treated_states, treatment_times = treatment_times,
+        didint_table("y", "region", "year", data; treated_regions = treated_regions, treatment_times = treatment_times,
                       nperm = 29, seed = 1234, kwargs...)
     end
 end
@@ -46,8 +46,8 @@ end
 @testset "pvar and treated_policies give the same results; policies do not change other aggregations" begin
     panel = copy(POLICY_PANEL)
     label_of = Dict(zip(POLICY_TREATED, POLICY_LABELS))
-    panel.policy_string = [get(label_of, s, "") for s in panel.state]              # "" for never-treated states
-    panel.policy_number = [get(Dict("A" => 1, "B" => 2), get(label_of, s, ""), 0) for s in panel.state]   # 0 for never-treated
+    panel.policy_string = [get(label_of, s, "") for s in panel.region]              # "" for never-treated regions
+    panel.policy_number = [get(Dict("A" => 1, "B" => 2), get(label_of, s, ""), 0) for s in panel.region]   # 0 for never-treated
     by_vector = policy_didint(agg = "policy_cohort", treated_policies = POLICY_LABELS)
     by_column = policy_didint(data = panel, agg = "policy_cohort", pvar = "policy_string")
     @test isequal(by_vector, by_column)
@@ -62,20 +62,20 @@ end
     end
 end
 
-@testset "A not-yet-treated state of another policy is a control with use_pre_controls only" begin
+@testset "A not-yet-treated region of another policy is a control with use_pre_controls only" begin
     # Hand-built design of test_construct_diff_df.jl: A treated 2005 (policy p1), B treated 2007
     # (policy p2), C and D never treated. For A in 2005 and 2006, B is not yet treated.
     policies = Dict("A" => "p1", "B" => "p2")
     for (use_pre_controls, expected_controls) in [(false, ["C", "D"]), (true, ["B", "C", "D"])]
         diff_df, _ = run_construct_diff_df(use_pre_controls)
         att_st = DiDInt.build_att_st(diff_df, "none", "hc1", nothing; policies = policies)
-        row = only(eachrow(att_st[(att_st.state .== "A") .& (att_st.t .== Date(2005)), :]))
+        row = only(eachrow(att_st[(att_st.region .== "A") .& (att_st.t .== Date(2005)), :]))
         @test row.policy == "p1"
         @test row.n_controls == length(expected_controls)
         long_diff(s) = diff_test_lambda(s, Date(2005)) - diff_test_lambda(s, Date(2004))
         @test row.att ≈ long_diff("A") - mean(long_diff.(expected_controls)) atol = 1e-10
         # Once B is treated (2007 on) it is no longer a control for A
-        late = only(eachrow(att_st[(att_st.state .== "A") .& (att_st.t .== Date(2007)), :]))
+        late = only(eachrow(att_st[(att_st.region .== "A") .& (att_st.t .== Date(2007)), :]))
         @test late.n_controls == 2
     end
 end
@@ -84,17 +84,17 @@ end
     # With weighting = "both", ATT_p is the
     # n_t-weighted mean of the policy's ATT(s,t)'s, whatever the policy aggregation
     sgt = policy_didint(agg = "sgt")
-    n_t = [count((POLICY_PANEL.state .== sgt.state[i]) .& (POLICY_PANEL.year .== year(sgt.t[i]))) for i in 1:nrow(sgt)]
+    n_t = [count((POLICY_PANEL.region .== sgt.region[i]) .& (POLICY_PANEL.year .== year(sgt.t[i]))) for i in 1:nrow(sgt)]
     label_of = Dict(zip(POLICY_TREATED, POLICY_LABELS))
-    row_policy = [label_of[s] for s in sgt.state]
+    row_policy = [label_of[s] for s in sgt.region]
     expected_att_p = Dict(p => sum(n_t[row_policy .== p] .* sgt.att_sgt[row_policy .== p]) / sum(n_t[row_policy .== p]) for p in ["A", "B"])
     expected_omega = Dict(
         "equal" => [0.5, 0.5],
         "treated_obs" => [sum(n_t[row_policy .== p]) for p in ["A", "B"]] ./ sum(n_t),
         "treated_cells" => [count(row_policy .== p) for p in ["A", "B"]] ./ nrow(sgt),
-        "treated_states" => [3, 2] ./ 5,
+        "treated_regions" => [3, 2] ./ 5,
     )
-    for agg in POLICY_AGGS, policy_weighting in ["equal", "treated_obs", "treated_cells", "treated_states"]
+    for agg in POLICY_AGGS, policy_weighting in ["equal", "treated_obs", "treated_cells", "treated_regions"]
         results = policy_didint(agg = agg, treated_policies = POLICY_LABELS, policy_aggregation = true, policy_weighting = policy_weighting)
         first_rows = [findfirst(results.policy .== p) for p in ["A", "B"]]
         att_p = Float64.(results.att_p[first_rows])
@@ -126,32 +126,32 @@ end
     # pvar / treated_policies validation, as for gvar / treatment_times
     panel = copy(POLICY_PANEL)
     label_of = Dict(zip(POLICY_TREATED, POLICY_LABELS))
-    panel.policy = [get(label_of, s, "") for s in panel.state]
-    panel.gvar = [get(Dict(zip(POLICY_TREATED, POLICY_TIMES)), s, missing) for s in panel.state]
+    panel.policy = [get(label_of, s, "") for s in panel.region]
+    panel.gvar = [get(Dict(zip(POLICY_TREATED, POLICY_TIMES)), s, missing) for s in panel.region]
     @test_throws r"either 'pvar' or 'treated_policies'" policy_didint(data = panel, agg = "policy", pvar = "policy", treated_policies = POLICY_LABELS)
-    @test_throws r"cannot be used with 'gvar'" policy_didint(data = panel, agg = "policy", gvar = "gvar", treated_states = nothing,
+    @test_throws r"cannot be used with 'gvar'" policy_didint(data = panel, agg = "policy", gvar = "gvar", treated_regions = nothing,
                                                              treatment_times = nothing, treated_policies = POLICY_LABELS)
     @test_throws r"same length" policy_didint(agg = "policy", treated_policies = ["A", "B"])
-    @test_throws r"Every treated state needs a policy" policy_didint(agg = "policy", treated_policies = ["A", "A", "", "B", "A"])
+    @test_throws r"Every treated region needs a policy" policy_didint(agg = "policy", treated_policies = ["A", "A", "", "B", "A"])
     inconsistent = copy(panel)
-    inconsistent.policy[findfirst(inconsistent.state .== "s01")] = "B"
-    @test_throws r"not constant within state" policy_didint(data = inconsistent, agg = "policy", pvar = "policy")
+    inconsistent.policy[findfirst(inconsistent.region .== "s01")] = "B"
+    @test_throws r"not constant within region" policy_didint(data = inconsistent, agg = "policy", pvar = "policy")
     no_policy = copy(panel)
-    no_policy.policy[no_policy.state .== "s03"] .= ""
+    no_policy.policy[no_policy.region .== "s03"] .= ""
     @test_throws r"No policy found" policy_didint(data = no_policy, agg = "policy", pvar = "policy")
 
     # gvar with pvar works and matches the vector inputs
-    @test same(plain(policy_didint(data = panel, agg = "policy", gvar = "gvar", pvar = "policy", treated_states = nothing, treatment_times = nothing), :att_p),
+    @test same(plain(policy_didint(data = panel, agg = "policy", gvar = "gvar", pvar = "policy", treated_regions = nothing, treatment_times = nothing), :att_p),
                plain(policy_didint(agg = "policy", treated_policies = POLICY_LABELS), :att_p))
 end
 
 @testset "RI draws permute the joint (treatment time, policy) labels" begin
     # Draws are distinct, exclude the observed assignment, and keep the
-    # count of every joint label, so a state's policy moves with its treatment time
-    states = ["s" * lpad(i, 2, '0') for i in 1:12]
+    # count of every joint label, so a region's policy moves with its treatment time
+    regions = ["s" * lpad(i, 2, '0') for i in 1:12]
     times = Dict(zip(POLICY_TREATED, Date.(POLICY_TIMES)))
     policies = Dict(zip(POLICY_TREATED, POLICY_LABELS))
-    L_observed, P_observed = DiDInt.assignment_row(states, times, policies, Dict("A" => 1, "B" => 2))
+    L_observed, P_observed = DiDInt.assignment_row(regions, times, policies, Dict("A" => 1, "B" => 2))
     L, P, exact = DiDInt.ri_assignment_draws(L_observed, P_observed, 200, Xoshiro(20260116))
     observed = collect(zip(L_observed, P_observed))
     joint(b) = collect(zip(L[b, :], P[b, :]))
@@ -168,13 +168,13 @@ end
     # More engine tests are in test_engine.jl.
     labels = Dict("A" => Date(2005), "B" => Date(2007))
     policies = Dict("A" => "p1", "B" => "p2")
-    for use_pre_controls in [false, true], weighting in ["both", "none"], policy_weighting in ["equal", "treated_obs", "treated_cells", "treated_states"]
+    for use_pre_controls in [false, true], weighting in ["both", "none"], policy_weighting in ["equal", "treated_obs", "treated_cells", "treated_regions"]
         diff_df, ri_diff_df = run_construct_diff_df(use_pre_controls)
         long_diffs = vcat(diff_df, ri_diff_df)
-        states = unique(long_diffs.state)
+        regions = unique(long_diffs.region)
         att_st = DiDInt.build_att_st(diff_df, weighting, "hc1", nothing; policies = policies)
-        engine = DiDInt.build_engine(long_diffs, DiDInt.att_st_cells(att_st), states, weighting)
-        L, P = DiDInt.assignment_row(states, labels, policies, Dict("p1" => 1, "p2" => 2))
+        engine = DiDInt.build_engine(long_diffs, DiDInt.att_st_cells(att_st), regions, weighting)
+        L, P = DiDInt.assignment_row(regions, labels, policies, Dict("p1" => 1, "p2" => 2))
         policy = (labels = policies, pooled = true, weighting = policy_weighting)
         for agg in POLICY_AGGS
             results = DiDInt.sub_aggregate_results(att_st, agg, weighting, "hc1"; pooled = true)
@@ -189,8 +189,8 @@ end
     end
 end
 
-@testset "Jackknife for policies needs at least 2 treated states per policy" begin
-    # Policy B has a single treated state (s05): no jackknife SE for its ATT, but the other
+@testset "Jackknife for policies needs at least 2 treated regions per policy" begin
+    # Policy B has a single treated region (s05): no jackknife SE for its ATT, but the other
     # policy's ATT and the pooled ATT still get one
     results = policy_didint(agg = "policy_cohort", treated_policies = ["A", "A", "A", "A", "B"], policy_aggregation = true)
     @test !ismissing(results.jknifese_att_p[findfirst(results.policy .== "A")])

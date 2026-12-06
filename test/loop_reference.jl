@@ -9,22 +9,22 @@ using LinearAlgebra
 using Random
 using Statistics
 
-function att_st_point_estimates(cells::DataFrame, lookup::Dict, labels::Dict, states::AbstractVector,
+function att_st_point_estimates(cells::DataFrame, lookup::Dict, labels::Dict, regions::AbstractVector,
                                 weighting::AbstractString, use_pre_controls::Bool;
                                 integration::Union{CovariateFit, Nothing} = nothing,
                                 policies::Union{AbstractDict, Nothing} = nothing)
 
-    # ATT(s,t)'s for the assignment `labels` (state => treatment period; states not in it are
+    # ATT(s,t)'s for the assignment `labels` (region => treatment period; regions not in it are
     # never treated), in closed form: ATT(s,t) = diff_s - sum_c v_c diff_c / sum_c v_c over the
     # controls of the cell, which equals the ATT(s,t) regression
-    # coefficient. Controls are never-treated states and, with use_pre_controls, states not yet
+    # coefficient. Controls are never-treated regions and, with use_pre_controls, regions not yet
     # treated at t; v = n under weighting = "diff"/"both", else 1.
     # With `integration` the long differences are the integrated ones (DID-INT eqs. 46-47). The
-    # control mean for a treated state s is then a + b' xbar_{s,t}, with a the weighted mean of
+    # control mean for a treated region s is then a + b' xbar_{s,t}, with a the weighted mean of
     # the controls' intercept differences and b that of their slope changes.
-    # `policies` (treated state => policy) only labels the ATT(s,t)'s: controls do not depend
+    # `policies` (treated region => policy) only labels the ATT(s,t)'s: controls do not depend
     # on policy.
-    out = DataFrame(state = String[], gvar = Date[], t = Date[], r1 = Date[], periods_post_treat = Int[],
+    out = DataFrame(region = String[], gvar = Date[], t = Date[], r1 = Date[], periods_post_treat = Int[],
                     policy = String[], att = Float64[], n = Float64[], n_t = Float64[])
     n_covariates = isnothing(integration) ? 0 : length(integration.covariates)
     for cell in eachrow(cells)
@@ -32,7 +32,7 @@ function att_st_point_estimates(cells::DataFrame, lookup::Dict, labels::Dict, st
         weighted_sum = 0.0
         weighted_slope_change = zeros(n_covariates)
         weight_total = 0.0
-        for c in states
+        for c in regions
             label = get(labels, c, nothing)
             (isnothing(label) || (use_pre_controls && t < label)) || continue
             d = get(lookup, (c, t, r1), nothing)
@@ -47,7 +47,7 @@ function att_st_point_estimates(cells::DataFrame, lookup::Dict, labels::Dict, st
         weight_total == 0 && continue
         control_mean = weighted_sum / weight_total
         control_slope_change = weighted_slope_change ./ weight_total
-        for s in states
+        for s in regions
             get(labels, s, nothing) == g || continue
             d = get(lookup, (s, t, r1), nothing)
             isnothing(d) && continue
@@ -107,16 +107,16 @@ function point_policy_aggregates(sub::Dict, est::DataFrame, policies::AbstractVe
     return att_p, pooled
 end
 
-function state_level_ri_draw(est::DataFrame, result_keys, observed_labels::Dict, agg::AbstractString,
+function region_level_ri_draw(est::DataFrame, result_keys, observed_labels::Dict, agg::AbstractString,
                              weighting::AbstractString;
                              picks = Dict{String, Union{String, Nothing}}())
 
-    # State-level RI statistics for one draw (agg = "state" or "sgt"). For
-    # each observed treated state s, take its treatment time g_s and pick at random one of the
-    # states the draw assigns g_s; that state stands in for s in every period. Its estimate is
-    # the u-weighted mean of its ATT(s,t)'s ("state") or its ATT(s,t) in each of s's periods
+    # Region-level RI statistics for one draw (agg = "region" or "sgt"). For
+    # each observed treated region s, take its treatment time g_s and pick at random one of the
+    # regions the draw assigns g_s; that region stands in for s in every period. Its estimate is
+    # the u-weighted mean of its ATT(s,t)'s ("region") or its ATT(s,t) in each of s's periods
     # ("sgt"). The aggregate is the weighted mean of these statistics. `picks` (observed
-    # treated state => stand-in) fixes the stand-ins instead of drawing them.
+    # treated region => stand-in) fixes the stand-ins instead of drawing them.
     stats = fill(NaN, length(result_keys))
     level2 = zeros(length(result_keys))
     u = treated_unit_weights(est, weighting)
@@ -124,12 +124,12 @@ function state_level_ri_draw(est::DataFrame, result_keys, observed_labels::Dict,
         s = key[1]
         g = observed_labels[s]
         if !haskey(picks, s)
-            candidates = unique(est.state[est.gvar .== g])
+            candidates = unique(est.region[est.gvar .== g])
             picks[s] = isempty(candidates) ? nothing : shuffle(candidates)[1]
         end
         pick = picks[s]
         isnothing(pick) && continue
-        rows = agg == "state" ? (est.state .== pick) .& (est.gvar .== g) : (est.state .== pick) .& (est.gvar .== g) .& (est.t .== key[3])
+        rows = agg == "region" ? (est.region .== pick) .& (est.gvar .== g) : (est.region .== pick) .& (est.gvar .== g) .& (est.t .== key[3])
         any(rows) || continue
         stats[i] = sum(u[rows] .* est.att[rows]) / sum(u[rows])
         level2[i] = sum(est.n_t[rows])

@@ -2,40 +2,40 @@
 
 # Try different aggregation methods for common adoption and different ccc
 @testset "Agg check common - cohort (default)" begin
-    result = DiDInt.didint("coll", "state", "year", TEST_DATA,
+    result = DiDInt.didint("coll", "region", "year", TEST_DATA,
                            treatment_times = TREATED_TIMES[1],
-                           treated_states = TREATED_STATES,
+                           treated_regions = TREATED_REGIONS,
                            seed = 1234,
                            covariates = [:male, :asian, :black],
                            agg = "cohort", nperm = 399)
     @test !isnothing(result)
 end
 
-@testset "Agg check common - state" begin
-    result = DiDInt.didint("coll", "state", "year", TEST_DATA,
+@testset "Agg check common - region" begin
+    result = DiDInt.didint("coll", "region", "year", TEST_DATA,
                            treatment_times = TREATED_TIMES[1],
-                           treated_states = TREATED_STATES, 
+                           treated_regions = TREATED_REGIONS, 
                            seed = 1234,
                            covariates = [:male, :asian, :black],
-                           agg = "state", nperm = 399)
+                           agg = "region", nperm = 399)
     @test !isnothing(result)
 end
 
 # Try different aggregation methods for staggered adoption
 @testset "Agg check staggered - cohort (default)" begin
-    result = DiDInt.didint("coll", "state", "year", TEST_DATA,
+    result = DiDInt.didint("coll", "region", "year", TEST_DATA,
                            treatment_times = TREATED_TIMES,
-                           treated_states = TREATED_STATES, 
-                           seed = 1234, ccc = "state",
+                           treated_regions = TREATED_REGIONS, 
+                           seed = 1234, ccc = "region",
                            covariates = [:male, :asian, :black],
                            agg = "cohort", nperm = 399)
     @test !isnothing(result)
 end
 
 @testset "Agg check staggered - simple" begin
-    result = DiDInt.didint("coll", "state", "year", TEST_DATA,
+    result = DiDInt.didint("coll", "region", "year", TEST_DATA,
                            treatment_times = TREATED_TIMES,
-                           treated_states = TREATED_STATES, 
+                           treated_regions = TREATED_REGIONS, 
                            seed = 1234, ccc = "hom",
                            covariates = [:male, :asian, :black],
                            agg = "simple", nperm = 399)
@@ -43,29 +43,29 @@ end
 end
 
 @testset "Agg check staggered - sgt" begin
-    result = DiDInt.didint("coll", "state", "year", TEST_DATA,
+    result = DiDInt.didint("coll", "region", "year", TEST_DATA,
                            treatment_times = TREATED_TIMES,
-                           treated_states = TREATED_STATES, 
+                           treated_regions = TREATED_REGIONS, 
                            seed = 1234,  ccc = "add",
                            covariates = [:male, :asian, :black],
                            agg = "sgt", nperm = 399)
     @test !isnothing(result)
 end
 
-@testset "Agg check staggered - state" begin
-    result = DiDInt.didint("coll", "state", "year", TEST_DATA,
+@testset "Agg check staggered - region" begin
+    result = DiDInt.didint("coll", "region", "year", TEST_DATA,
                            treatment_times = TREATED_TIMES,
-                           treated_states = TREATED_STATES, 
+                           treated_regions = TREATED_REGIONS, 
                            seed = 1234, ccc = "time",
                            covariates = [:male, :asian, :black],
-                           agg = "state", nperm = 399)
+                           agg = "region", nperm = 399)
     @test !isnothing(result)
 end
 
 @testset "Agg check staggered - time" begin
-    result = DiDInt.didint("coll", "state", "year", TEST_DATA,
+    result = DiDInt.didint("coll", "region", "year", TEST_DATA,
                            treatment_times = TREATED_TIMES,
-                           treated_states = TREATED_STATES, 
+                           treated_regions = TREATED_REGIONS, 
                            seed = 1234, 
                            covariates = [:male, :asian, :black],
                            agg = "time", nperm = 399)
@@ -74,15 +74,15 @@ end
 
 # agg = "none" has been removed
 @testset "agg = none raises an informative error" begin
-    @test_throws r"agg = \"none\" has been removed" DiDInt.didint("coll", "state", "year", TEST_DATA,
+    @test_throws r"agg = \"none\" has been removed" DiDInt.didint("coll", "region", "year", TEST_DATA,
                                                                   treatment_times = TREATED_TIMES,
-                                                                  treated_states = TREATED_STATES,
+                                                                  treated_regions = TREATED_REGIONS,
                                                                   seed = 1234, agg = "none", nperm = 399)
 end
 
 # Check that gvar works for staggered adoption
 @testset "Gvar check - staggered" begin
-    result = DiDInt.didint("coll", "state", "year", TEST_DATA_GVAR,
+    result = DiDInt.didint("coll", "region", "year", TEST_DATA_GVAR,
                            gvar = :gvar, 
                            seed = 1234, 
                            covariates = [:male, :asian, :black], nperm = 399)
@@ -91,10 +91,10 @@ end
 
 # Test that string time column works, also check start_date, end_date, and freq arguments
 @testset "String time column, start_date, end_date, freq - staggered" begin
-    result = DiDInt.didint("coll", "state", "year", TEST_DATA_STR,
+    result = DiDInt.didint("coll", "region", "year", TEST_DATA_STR,
                            treatment_times = string.(TREATED_TIMES),
                            date_format = "yyyy", start_date = "1989", end_date = "2000", freq = "yearly",
-                           treated_states = TREATED_STATES, 
+                           treated_regions = TREATED_REGIONS, 
                            seed = 1234, 
                            covariates = [:male, :asian, :black], nperm = 399)
     @test !isnothing(result)
@@ -102,9 +102,9 @@ end
 
 # Test usage of notyet and different weighting option
 @testset "notyet and weighting = none - staggered" begin
-    result = DiDInt.didint("coll", "state", "year", TEST_DATA,
+    result = DiDInt.didint("coll", "region", "year", TEST_DATA,
                            treatment_times = TREATED_TIMES,
-                           treated_states = TREATED_STATES, 
+                           treated_regions = TREATED_REGIONS, 
                            seed = 1234, notyet = true, weighting = "none",
                            covariates = [:male, :asian, :black], nperm = 399)
     @test !isnothing(result)
@@ -112,9 +112,9 @@ end
 
 # Test that common or staggered work with missing data
 @testset "Missing data - staggered" begin
-    result = DiDInt.didint("coll", "state", "year", TEST_DATA_MISSING,
+    result = DiDInt.didint("coll", "region", "year", TEST_DATA_MISSING,
                            treatment_times = TREATED_TIMES,
-                           treated_states = TREATED_STATES, 
+                           treated_regions = TREATED_REGIONS, 
                            seed = 1234, 
                            covariates = [:male, :asian, :black],
                            agg = "cohort", nperm = 399)
@@ -122,9 +122,9 @@ end
 end
 
 @testset "Missing data - common" begin
-    result = DiDInt.didint("coll", "state", "year", TEST_DATA_MISSING,
+    result = DiDInt.didint("coll", "region", "year", TEST_DATA_MISSING,
                            treatment_times = TREATED_TIMES[1],
-                           treated_states = TREATED_STATES, 
+                           treated_regions = TREATED_REGIONS, 
                            seed = 1234, 
                            covariates = [:male, :asian, :black],
                            agg = "cohort", nperm = 399)
@@ -133,39 +133,39 @@ end
 
 # Test that the truejack option works 
 @testset "truejack - common cohort" begin
-    result = DiDInt.didint("coll", "state", "year", TEST_DATA_MISSING,
+    result = DiDInt.didint("coll", "region", "year", TEST_DATA_MISSING,
                            treatment_times = TREATED_TIMES[1],
-                           treated_states = TREATED_STATES,
+                           treated_regions = TREATED_REGIONS,
                            seed = 1234,
                            covariates = [:male, :asian, :black],
                            agg = "cohort", nperm = 399, truejack = true)
     @test !isnothing(result)
 end 
 
-@testset "truejack - common state" begin 
-    result = DiDInt.didint("coll", "state", "year", TEST_DATA_MISSING,
+@testset "truejack - common region" begin 
+    result = DiDInt.didint("coll", "region", "year", TEST_DATA_MISSING,
                            treatment_times = TREATED_TIMES[1],
-                           treated_states = TREATED_STATES, 
+                           treated_regions = TREATED_REGIONS, 
                            seed = 1234, 
                            covariates = [:male, :asian, :black],
-                           agg = "state", nperm = 399, truejack = true)
+                           agg = "region", nperm = 399, truejack = true)
     @test !isnothing(result)
 end 
 
 @testset "truejack check staggered - cohort (default)" begin
-    result = DiDInt.didint("coll", "state", "year", TEST_DATA,
+    result = DiDInt.didint("coll", "region", "year", TEST_DATA,
                            treatment_times = TREATED_TIMES,
-                           treated_states = TREATED_STATES, 
-                           seed = 1234, ccc = "state",
+                           treated_regions = TREATED_REGIONS, 
+                           seed = 1234, ccc = "region",
                            covariates = [:male, :asian, :black],
                            agg = "cohort", nperm = 399, truejack = true)
     @test !isnothing(result)
 end
 
 @testset "truejack check staggered - simple" begin
-    result = DiDInt.didint("coll", "state", "year", TEST_DATA,
+    result = DiDInt.didint("coll", "region", "year", TEST_DATA,
                            treatment_times = TREATED_TIMES,
-                           treated_states = TREATED_STATES, 
+                           treated_regions = TREATED_REGIONS, 
                            seed = 1234, ccc = "hom",
                            covariates = [:male, :asian, :black],
                            agg = "simple", nperm = 399, truejack = true,
@@ -174,9 +174,9 @@ end
 end
 
 @testset "truejack check staggered - sgt" begin
-    result = DiDInt.didint("coll", "state", "year", TEST_DATA,
+    result = DiDInt.didint("coll", "region", "year", TEST_DATA,
                            treatment_times = TREATED_TIMES,
-                           treated_states = TREATED_STATES, 
+                           treated_regions = TREATED_REGIONS, 
                            seed = 1234,  ccc = "add",
                            covariates = [:male, :asian, :black],
                            agg = "sgt", nperm = 399, truejack = true,
@@ -184,20 +184,20 @@ end
     @test !isnothing(result)
 end
 
-@testset "truejack check staggered - state" begin
-    result = DiDInt.didint("coll", "state", "year", TEST_DATA,
+@testset "truejack check staggered - region" begin
+    result = DiDInt.didint("coll", "region", "year", TEST_DATA,
                            treatment_times = TREATED_TIMES,
-                           treated_states = TREATED_STATES, 
+                           treated_regions = TREATED_REGIONS, 
                            seed = 1234, ccc = "time",
                            covariates = [:male, :asian, :black],
-                           agg = "state", nperm = 399, truejack = true)
+                           agg = "region", nperm = 399, truejack = true)
     @test !isnothing(result)
 end
 
 @testset "truejack check staggered - time" begin
-    result = DiDInt.didint("coll", "state", "year", TEST_DATA,
+    result = DiDInt.didint("coll", "region", "year", TEST_DATA,
                            treatment_times = TREATED_TIMES,
-                           treated_states = TREATED_STATES, 
+                           treated_regions = TREATED_REGIONS, 
                            seed = 1234, 
                            covariates = [:male, :asian, :black],
                            agg = "time", nperm = 399, truejack = true)
@@ -206,9 +206,9 @@ end
 
 
 @testset "truejack and notyet check staggered - time" begin
-    result = DiDInt.didint("coll", "state", "year", TEST_DATA,
+    result = DiDInt.didint("coll", "region", "year", TEST_DATA,
                            treatment_times = TREATED_TIMES,
-                           treated_states = TREATED_STATES, 
+                           treated_regions = TREATED_REGIONS, 
                            seed = 1234, 
                            covariates = [:male, :asian, :black],
                            agg = "time", nperm = 399, truejack = true, notyet = true)
@@ -235,10 +235,10 @@ end
 
 # A two-category string covariate becomes one 0/1 dummy, the same as the numeric version
 @testset "Two-category string covariate equals its numeric dummy" begin
-    panel = CSV.read(joinpath(@__DIR__, "data", "didintpy_panel.csv"), DataFrame)
+    panel = rename!(CSV.read(joinpath(@__DIR__, "data", "didintpy_panel.csv"), DataFrame), :state => :region)
     panel.sex = ifelse.(panel.x2 .== 1.0, "female", "male")
     run(covariates) = Base.CoreLogging.with_logger(Base.CoreLogging.NullLogger()) do
-        DiDInt.didint("y", "state", "year", panel; treated_states = ["s01", "s02", "s03", "s04", "s05"],
+        DiDInt.didint("y", "region", "year", panel; treated_regions = ["s01", "s02", "s03", "s04", "s05"],
                       treatment_times = [2004, 2004, 2006, 2006, 2007], covariates = covariates,
                       ccc = "int", agg = "sgt", nperm = 9, seed = 1234)
     end

@@ -5,7 +5,7 @@
 using Dates
 
 result_didint(; kwargs...) = Base.CoreLogging.with_logger(Base.CoreLogging.NullLogger()) do
-    DiDInt.didint("y", "state", "year", POLICY_PANEL; treated_states = POLICY_TREATED, treatment_times = POLICY_TIMES,
+    DiDInt.didint("y", "region", "year", POLICY_PANEL; treated_regions = POLICY_TREATED, treatment_times = POLICY_TIMES,
                   nperm = 29, seed = 1234, kwargs...)
 end
 
@@ -16,7 +16,7 @@ const RESULT_COLUMNS = ["att" => "", "se" => "se_", "pval" => "pval_", "jknife_s
                         "jknife_pval" => "jknifepval_", "ri_pval" => "ri_pval_"]
 
 @testset "didint() returns a DiDIntResult whose tables match the wide table" begin
-    for agg in ["cohort", "simple", "state", "sgt", "time", "calendar"], weighting in ["both", "none"]
+    for agg in ["cohort", "simple", "region", "sgt", "time", "calendar"], weighting in ["both", "none"]
         result = result_didint(agg = agg, weighting = weighting, covariates = ["x1", "x2"])
         @test result isa DiDIntResult
         table = result.table
@@ -35,9 +35,9 @@ const RESULT_COLUMNS = ["att" => "", "se" => "se_", "pval" => "pval_", "jknife_s
         @test all(isequal(result.sub[!, key], table[!, key]) for key in keys)
         @test weighting == "both" ? result.sub.weight ≈ table.weights : all(ismissing, result.sub.weight)
 
-        # The ATT of each treated state and period, and the specification
-        @test names(result.att_st) == ["state", "gvar", "t", "r1", "periods_post_treat", "att", "se", "pval", "n_t", "n", "n_controls"]
-        @test Set(result.att_st.state) == Set(POLICY_TREATED)
+        # The ATT of each treated region and period, and the specification
+        @test names(result.att_st) == ["region", "gvar", "t", "r1", "periods_post_treat", "att", "se", "pval", "n_t", "n", "n_controls"]
+        @test Set(result.att_st.region) == Set(POLICY_TREATED)
         if agg == "sgt"
             @test result.att_st.att ≈ result.sub.att
         end
@@ -119,7 +119,7 @@ end
     result = result_didint(agg = "cohort", covariates = ["x1"], ccc = "hom", notyet = true)
     text = sprint(show, MIME("text/plain"), result)
     for expected in ["DID-INT results", "Outcome:          y", "Homogeneous DID-INT (ccc = \"hom\")", "Covariates:       x1",
-                     "\"cohort\" (by treatment time)", "never-treated and not-yet-treated states", "1 year, from 2001 to 2008",
+                     "\"cohort\" (by treatment time)", "never-treated and not-yet-treated regions", "1 year, from 2001 to 2008",
                      "HC1", "29 (seed 1234)", "Aggregate ATT", "Sub-aggregate ATTs by treatment time (3)", "jknife_se", "ri_pval"]
         @test occursin(expected, text)
     end
@@ -128,7 +128,7 @@ end
 
     # Long tables of sub-aggregates are cut off, with a pointer to the full table
     merit_result = Base.CoreLogging.with_logger(Base.CoreLogging.NullLogger()) do
-        DiDInt.didint("coll", "state", "year", TEST_DATA; treated_states = TREATED_STATES, treatment_times = TREATED_TIMES,
+        DiDInt.didint("coll", "region", "year", TEST_DATA; treated_regions = TREATED_REGIONS, treatment_times = TREATED_TIMES,
                       agg = "sgt", nperm = 9, seed = 1234)
     end
     n_sub = nrow(merit_result.sub)

@@ -22,7 +22,7 @@ using Makie
 ###########################################################################################
 
 """
-    plot(x::DiDIntPlot; plot_type, treated_states, ccc, window,
+    plot(x::DiDIntPlot; plot_type, treated_regions, ccc, window,
          facet, controls, weights, groupmin, ncols, size, title, theme)
 
 Draw one of the plots of the data prepared by `didint_plot()` (event study, conditional parallel trends or integrated
@@ -30,7 +30,7 @@ parallel trends), as a Makie `Figure`. The arguments are described under [`DiDIn
 """
 function Makie.plot(x::DiDIntPlot;
                     plot_type::Union{AbstractString, Nothing} = nothing,
-                    treated_states = nothing,
+                    treated_regions = nothing,
                     ccc::Union{AbstractString, AbstractVector{<:AbstractString}, Nothing} = nothing,
                     facet::AbstractString = "ccc",
                     controls::AbstractString = "average",
@@ -42,7 +42,7 @@ function Makie.plot(x::DiDIntPlot;
                     title::Union{AbstractString, Nothing} = nothing,
                     theme::Makie.Theme = didint_theme())
 
-    layout = plot_layout(x; plot_type = plot_type, treated_states = treated_states, ccc = ccc, facet = facet, controls = controls,
+    layout = plot_layout(x; plot_type = plot_type, treated_regions = treated_regions, ccc = ccc, facet = facet, controls = controls,
                          weights = weights, window = window, groupmin = groupmin, title = title)
     if !isnothing(ncols) && ncols < 1
         error("'ncols' must be at least 1.")
@@ -55,8 +55,8 @@ end
 # Section 2: Colours and theme                                                            #
 ###########################################################################################
 
-# Colours of the lines that are told apart by colour (treated states, estimates), in a fixed
-# order; of the event study estimates and their confidence band; of the control states' lines
+# Colours of the lines that are told apart by colour (treated regions, estimates), in a fixed
+# order; of the event study estimates and their confidence band; of the control regions' lines
 # and of their average; of the vertical line at the first treated period; and of text, axes
 # and grid
 const SERIES_COLORS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948",
@@ -198,8 +198,8 @@ end
 
 function draws_markers(layout::PlotLayout)
 
-    # Markers are drawn on the lines of estimates, and on those of a treated state and of the
-    # average control state when a panel compares the two, unless the lines have many points
+    # Markers are drawn on the lines of estimates, and on those of a treated region and of the
+    # average control region when a panel compares the two, unless the lines have many points
     points = Dict{Tuple{Int, String}, Int}()
     for row in eachrow(layout.series)
         row.role in (:estimate, :treated, :control_mean) || continue
@@ -215,13 +215,13 @@ end
 
 function draw_panel!(axis, layout::PlotLayout, panel, with_markers)
 
-    # The lines of one panel, from back to front: the reference lines, the control states,
-    # their average, then the treated states or the estimates
+    # The lines of one panel, from back to front: the reference lines, the control regions,
+    # their average, then the treated regions or the estimates
     for x in layout.vlines.x[layout.vlines.panel .== panel]
         Makie.vlines!(axis, x; TREATMENT_LINE...)
     end
     series = layout.series[layout.series.panel .== panel, :]
-    for role in (:control, :state, :control_mean, :estimate, :treated)
+    for role in (:control, :region, :control_mean, :estimate, :treated)
         role_rows = series[series.role .== role, :]
         for group in unique(role_rows.group)
             rows = role_rows[role_rows.group .== group, :]
@@ -236,7 +236,7 @@ function draw_line!(axis, role, color, x, y, lower, upper, with_markers)
     # One line, drawn according to what it is
     if role == :control
         Makie.lines!(axis, x, y; color = (CONTROL_COLOR, 0.8), linewidth = 1)
-    elseif role == :state
+    elseif role == :region
         Makie.lines!(axis, x, y; color = (series_color(color), 0.6), linewidth = 1.2)
     elseif role == :control_mean
         Makie.lines!(axis, x, y; color = CONTROL_MEAN_COLOR, linewidth = 2)
@@ -285,10 +285,10 @@ function legend_contents(layout::PlotLayout, with_markers)
 
     # The entries of the legend, as their elements and labels: one per label of the lines, the
     # coloured lines first (in the order of their colours), then the average of the control
-    # states, then the control states; then the other marks (confidence band, estimates
+    # regions, then the control regions; then the other marks (confidence band, estimates
     # without an interval, vertical reference lines)
     series = unique(layout.series[!, [:label, :role, :color]])
-    order = Dict(:estimate => 1, :treated => 1, :state => 1, :control_mean => 2, :control => 3)
+    order = Dict(:estimate => 1, :treated => 1, :region => 1, :control_mean => 2, :control => 3)
     series = unique(series[sortperm([(order[row.role], row.color) for row in eachrow(series)]), :], :label)
     elements = Any[legend_element(row, with_markers) for row in eachrow(series)]
     labels = String.(series.label)
@@ -314,7 +314,7 @@ function legend_element(entry, with_markers)
     color = entry.role == :control_mean ? CONTROL_MEAN_COLOR : entry.role == :estimate ? ESTIMATE_COLOR : series_color(entry.color)
     line = Makie.LineElement(color = color, linestyle = entry.role == :treated ? series_linestyle(entry.color) : :solid, linewidth = 2)
     marker = Makie.MarkerElement(color = color, marker = :circle, markersize = 7)
-    return entry.role == :estimate || (with_markers && entry.role != :state) ? [line, marker] : line
+    return entry.role == :estimate || (with_markers && entry.role != :region) ? [line, marker] : line
 end
 
 

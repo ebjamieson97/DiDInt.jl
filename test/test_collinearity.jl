@@ -1,11 +1,11 @@
 # Tests of how collinear covariates are handled in the first stage.
-# Under ccc = "hom", "state", "time" and "int", a covariate that is a linear combination of
+# Under ccc = "hom", "region", "time" and "int", a covariate that is a linear combination of
 # covariates listed before it is dropped wherever the slopes are estimated, and the regular
-# and the edge-case procedure use the same covariates. Under "hom", "state" and "time" a
+# and the edge-case procedure use the same covariates. Under "hom", "region" and "time" a
 # warning names the dropped covariates. Under "int" a warning is given only for the ATT(s,t)'s
 # that depend on a dropped covariate. Under ccc = "add" no covariate is dropped, and a warning
 # is given if the ATTs depend on which least-squares solution of the first stage is used.
-# The panel is INTEGRATION_PANEL (see test_integration.jl): 12 states observed 2001-2008.
+# The panel is INTEGRATION_PANEL (see test_integration.jl): 12 regions observed 2001-2008.
 
 using Dates
 using LinearAlgebra
@@ -21,30 +21,30 @@ dropped_warnings(f) = filter(w -> occursin("were dropped", w) || occursin("ccc =
 rank_warnings(f) = filter(w -> occursin("has rank", w), warnings_of(f))
 atts_affected(warning) = occursin("ATT estimates are affected", warning)
 
-# 2 states x 2 periods with 20 observations per cell, state A treated in 2002, and
+# 2 regions x 2 periods with 20 observations per cell, region A treated in 2002, and
 # x2 = 2 x1 + c_{s,t} with c = (0, 1, 3, -2): after demeaning within cells x2 is exactly
-# 2 x1, but the two covariates differ by constants that are not additive in state and period.
+# 2 x1, but the two covariates differ by constants that are not additive in region and period.
 function two_by_two_panel(; scale = 1)
     shift = Dict(("A", 2001) => 0.0, ("A", 2002) => 1.0, ("B", 2001) => 3.0, ("B", 2002) => -2.0)
-    panel = DataFrame(state = String[], year = Int[], x1 = Float64[], x2 = Float64[], y = Float64[])
+    panel = DataFrame(region = String[], year = Int[], x1 = Float64[], x2 = Float64[], y = Float64[])
     i = 0
-    for state in ["A", "B"], year in [2001, 2002], _ in 1:20
+    for region in ["A", "B"], year in [2001, 2002], _ in 1:20
         i += 1
-        x1 = 2 * sin(12.9898 * i) + (state == "A") + 0.5 * (year == 2002)
-        y = 1 + (state == "A") + 0.4 * (year == 2002) + 0.7 * x1 + 0.5 * (state == "A" && year == 2002) + 0.3 * sin(78.233 * i)
-        push!(panel, (state, year, x1, scale * (2 * x1 + shift[(state, year)]), y))
+        x1 = 2 * sin(12.9898 * i) + (region == "A") + 0.5 * (year == 2002)
+        y = 1 + (region == "A") + 0.4 * (year == 2002) + 0.7 * x1 + 0.5 * (region == "A" && year == 2002) + 0.3 * sin(78.233 * i)
+        push!(panel, (region, year, x1, scale * (2 * x1 + shift[(region, year)]), y))
     end
     return panel
 end
 
 two_by_two_didint(panel; kwargs...) = quiet_call() do
-    didint_table("y", "state", "year", panel; treated_states = "A", treatment_times = 2002, agg = "sgt",
+    didint_table("y", "region", "year", panel; treated_regions = "A", treatment_times = 2002, agg = "sgt",
                  nperm = 9, seed = 1234, kwargs...)
 end
 
 # The lambdas and covariate slopes of the first stage, called as didint() calls it
-function first_stage_of(panel, ccc, covariates; edgecase = false, treated_states = ["A"], treatment_times = [2002])
-    data = DataFrame(state_71X9yTx = String.(panel.state), time_71X9yTx = string.(Date.(panel.year)),
+function first_stage_of(panel, ccc, covariates; edgecase = false, treated_regions = ["A"], treatment_times = [2002])
+    data = DataFrame(region_71X9yTx = String.(panel.region), time_71X9yTx = string.(Date.(panel.year)),
                      time_dmG5fpM = Date.(panel.year), outcome_71X9yTx = Float64.(panel.y))
     for cov in covariates
         data[!, cov] = Float64.(panel[!, cov])
@@ -53,14 +53,14 @@ function first_stage_of(panel, ccc, covariates; edgecase = false, treated_states
     lambda_df, _, fit = DiDInt.first_stage(data, ccc, covariates, "hc1", edgecase;
                                            time_to_index = Dict(d => i for (i, d) in enumerate(dates)),
                                            treatment_times = Date.(treatment_times), match_to_these_dates = dates,
-                                           treated_states = treated_states, use_pre_controls = false)
-    return sort(lambda_df, [:state, :time]), fit
+                                           treated_regions = treated_regions, use_pre_controls = false)
+    return sort(lambda_df, [:region, :time]), fit
 end
 
 # Under ccc = "int": the ATT(s,t)'s that depend on a covariate dropped from a cell's regression,
-# as tuples (treated state, year of t, state of the cell, year of the cell, covariates)
-function dropped_effects(panel, covariates; treated_states = INTEGRATION_TREATED, treatment_times = INPUT_TIMES)
-    data = DataFrame(state_71X9yTx = String.(panel.state), time_71X9yTx = string.(Date.(panel.year)),
+# as tuples (treated region, year of t, region of the cell, year of the cell, covariates)
+function dropped_effects(panel, covariates; treated_regions = INTEGRATION_TREATED, treatment_times = INPUT_TIMES)
+    data = DataFrame(region_71X9yTx = String.(panel.region), time_71X9yTx = string.(Date.(panel.year)),
                      time_dmG5fpM = Date.(panel.year), outcome_71X9yTx = Float64.(panel.y))
     for cov in covariates
         data[!, cov] = Float64.(panel[!, cov])
@@ -68,12 +68,12 @@ function dropped_effects(panel, covariates; treated_states = INTEGRATION_TREATED
     dates = Date.(sort(unique(panel.year)))
     time_to_index = Dict(d => i for (i, d) in enumerate(dates))
     lambda_df, _, fit = DiDInt.first_stage(data, "int", covariates, "hc1", false)
-    diff_df, _ = DiDInt.construct_diff_df(lambda_df, treated_states, Date.(treatment_times), time_to_index, dates, false, data)
-    return [(e.state, year(e.t), e.cell[1], year(e.cell[2]), e.covariates) for e in DiDInt.dropped_covariate_effects(fit, diff_df)]
+    diff_df, _ = DiDInt.construct_diff_df(lambda_df, treated_regions, Date.(treatment_times), time_to_index, dates, false, data)
+    return [(e.region, year(e.t), e.cell[1], year(e.cell[2]), e.covariates) for e in DiDInt.dropped_covariate_effects(fit, diff_df)]
 end
 
 @testset "2 x 2 example: a covariate collinear with another up to cell-specific constants" begin
-    for ccc in ["hom", "state", "time", "int"]
+    for ccc in ["hom", "region", "time", "int"]
         base = two_by_two_didint(two_by_two_panel(); ccc = ccc, covariates = ["x1", "x2"])
         @test isfinite(base.att_sgt[1])
 
@@ -91,7 +91,7 @@ end
 
         # One warning, which names the dropped covariate
         warnings = dropped_warnings() do
-            didint("y", "state", "year", two_by_two_panel(); treated_states = "A", treatment_times = 2002, ccc = ccc,
+            didint("y", "region", "year", two_by_two_panel(); treated_regions = "A", treatment_times = 2002, ccc = ccc,
                    covariates = ["x1", "x2"], nperm = 9, seed = 1234)
         end
         @test length(warnings) == 1
@@ -120,12 +120,12 @@ end
     # Aggregate ATT, cohort ATTs and the standard error of the aggregate ATT from version 0.10.0
     reference = Dict(
         "hom" => (0.32255093073673835, [0.4064516769203454, 0.3608603795575715, -0.1861596066093344], 0.08964016312937668),
-        "state" => (0.32434005687427997, [0.4118183131818078, 0.35860275841851486, -0.18725819074089992], 0.09095480699246158),
+        "region" => (0.32434005687427997, [0.4118183131818078, 0.35860275841851486, -0.18725819074089992], 0.09095480699246158),
         "time" => (0.34692742156698286, [0.40656155496421037, 0.3534909673855189, 0.05376169718720666], 0.055297047869979285),
         "add" => (0.3455123412203705, [0.40744108833446363, 0.34248610921914313, 0.07364763960166432], 0.05414024433071098),
         "int" => (0.30545835353863815, [0.3437628706680567, 0.3432756093706496, 0.005918601091867316], 0.05092743240024002))
     for (ccc, (agg_att, att_cohort, se_agg_att)) in reference
-        call() = didint_table("y", "state", "year", INTEGRATION_PANEL; treated_states = INTEGRATION_TREATED, treatment_times = INPUT_TIMES,
+        call() = didint_table("y", "region", "year", INTEGRATION_PANEL; treated_regions = INTEGRATION_TREATED, treatment_times = INPUT_TIMES,
                               ccc = ccc, agg = "cohort", covariates = ["x1", "x2"], nperm = 9, seed = 1234)
         result = quiet_call(call)
         @test result.agg_att[1] ≈ agg_att rtol = 1e-9
@@ -139,7 +139,7 @@ end
             @test length(warnings) == 1
             # x2 does not vary in that cell: only that reason is given, without the sentence on order
             @test occursin("6 ATT(s,t) estimates rest on the assumption", warnings[1])
-            @test occursin("certain state-period cells: x2.", warnings[1]) && !occursin("x1", warnings[1])
+            @test occursin("certain region-period cells: x2.", warnings[1]) && !occursin("x1", warnings[1])
             @test occursin("These covariates do not vary within those cells, so", warnings[1])
             @test !occursin("collinear", warnings[1]) && !occursin("order", warnings[1])
         else
@@ -149,7 +149,7 @@ end
         # A covariate may have any name, also one that looks like an internal column
         renamed = rename(INTEGRATION_PANEL, :x2 => :x1_demeaned)
         result = quiet_call() do
-            didint_table("y", "state", "year", renamed; treated_states = INTEGRATION_TREATED, treatment_times = INPUT_TIMES,
+            didint_table("y", "region", "year", renamed; treated_regions = INTEGRATION_TREATED, treatment_times = INPUT_TIMES,
                          ccc = ccc, agg = "cohort", covariates = ["x1", "x1_demeaned"], nperm = 9, seed = 1234)
         end
         @test result.att_cohort ≈ att_cohort rtol = 1e-9
@@ -157,7 +157,7 @@ end
 end
 
 @testset "ccc = int: the covariate listed last is the one dropped in a cell" begin
-    in_cell = (INTEGRATION_PANEL.state .== "s06") .& (INTEGRATION_PANEL.year .== 2005)
+    in_cell = (INTEGRATION_PANEL.region .== "s06") .& (INTEGRATION_PANEL.year .== 2005)
     cell = ("s06", Date(2005))
     run(panel, covariates; kwargs...) = input_didint(panel; ccc = "int", agg = "cohort", covariates = covariates, kwargs...)
 
@@ -211,7 +211,7 @@ end
     @test fit.slopes[cell][1] != 0 && fit.slopes[cell][2] == 0
     @test all(all(!iszero, slopes) for (key, slopes) in fit.slopes if key != cell)
     warnings = dropped_warnings() do
-        didint("y", "state", "year", factor; treated_states = INTEGRATION_TREATED, treatment_times = INPUT_TIMES, ccc = "int",
+        didint("y", "region", "year", factor; treated_regions = INTEGRATION_TREATED, treatment_times = INPUT_TIMES, ccc = "int",
                covariates = ["cat"], ref = Dict("cat" => "u"), nperm = 9, seed = 1234)
     end
     @test length(warnings) == 1
@@ -229,20 +229,20 @@ end
 end
 
 @testset "Covariates without within-cell variation are dropped" begin
-    # A covariate measured at the state-period level, and one that only varies within the
-    # cells of some states: neither is collinear with another covariate
+    # A covariate measured at the region-period level, and one that only varies within the
+    # cells of some regions: neither is collinear with another covariate
     panel = copy(INTEGRATION_PANEL)
-    cells = Dict(cell => i for (i, cell) in enumerate(unique(zip(panel.state, panel.year))))
-    panel.unemp = [round(3 + 6 * abs(sin(12.9898 * cells[cell])), digits = 1) for cell in zip(panel.state, panel.year)]
-    for ccc in ["hom", "state", "time", "int"]
+    cells = Dict(cell => i for (i, cell) in enumerate(unique(zip(panel.region, panel.year))))
+    panel.unemp = [round(3 + 6 * abs(sin(12.9898 * cells[cell])), digits = 1) for cell in zip(panel.region, panel.year)]
+    for ccc in ["hom", "region", "time", "int"]
         # unemp has slope 0 everywhere, and the other slopes are those without it
         _, fit = quiet_call(() -> first_stage_of(panel, ccc, ["x1", "unemp", "x2"]))
         _, without_fit = quiet_call(() -> first_stage_of(panel, ccc, ["x1", "x2"]))
         @test all(slopes[2] == 0 && slopes[[1, 3]] ≈ without_fit.slopes[key] for (key, slopes) in fit.slopes)
     end
-    # Under "hom", "state" and "time" the cell dummies absorb it: no warning
-    for ccc in ["hom", "state", "time"]
-        call() = didint("y", "state", "year", panel; treated_states = INTEGRATION_TREATED, treatment_times = INPUT_TIMES, ccc = ccc,
+    # Under "hom", "region" and "time" the cell dummies absorb it: no warning
+    for ccc in ["hom", "region", "time"]
+        call() = didint("y", "region", "year", panel; treated_regions = INTEGRATION_TREATED, treatment_times = INPUT_TIMES, ccc = ccc,
                         covariates = ["x1", "unemp", "x2"], nperm = 9, seed = 1234)
         @test isempty(dropped_warnings(call))
     end
@@ -267,11 +267,11 @@ end
     # dropped from the cell's regression matters only if those means lie outside what the
     # cell's own data determine. x1 varies in every cell; z is added to it.
     int_warnings(panel, covariates) = filter(w -> occursin("ccc = \"int\"", w), warnings_of() do
-        didint("y", "state", "year", panel; treated_states = INTEGRATION_TREATED, treatment_times = INPUT_TIMES, ccc = "int",
+        didint("y", "region", "year", panel; treated_regions = INTEGRATION_TREATED, treatment_times = INPUT_TIMES, ccc = "int",
                covariates = covariates, nperm = 9, seed = 1234)
     end)
     n_att = nrow(input_didint(; ccc = "int", agg = "sgt", covariates = ["x1"]))
-    state_number(s) = parse(Int, s[2:end])
+    region_number(s) = parse(Int, s[2:end])
 
     # No covariate is dropped: no warning
     @test isempty(dropped_effects(INTEGRATION_PANEL, ["x1"]))
@@ -288,7 +288,7 @@ end
 
     # ... and one that takes a different value in every cell: every ATT(s,t) depends on it
     differ = copy(INTEGRATION_PANEL)
-    differ.z = Float64.(differ.year .- 2000) .+ state_number.(differ.state)
+    differ.z = Float64.(differ.year .- 2000) .+ region_number.(differ.region)
     effects = dropped_effects(differ, ["x1", "z"])
     @test length(unique((e[1], e[2]) for e in effects)) == n_att
     @test all(e -> e[5] == ["z"], effects)
@@ -319,7 +319,7 @@ end
     # Collinear within every cell, but with a constant that differs from cell to cell: the
     # relation does not hold at the treated cell's means, and the covariate listed last is named
     breaks = copy(INTEGRATION_PANEL)
-    breaks.z = 2 .* breaks.x1 .+ [sin(yr + 3 * state_number(s)) for (s, yr) in zip(breaks.state, breaks.year)]
+    breaks.z = 2 .* breaks.x1 .+ [sin(yr + 3 * region_number(s)) for (s, yr) in zip(breaks.region, breaks.year)]
     effects = dropped_effects(breaks, ["x1", "z"])
     @test length(unique((e[1], e[2]) for e in effects)) == n_att
     @test all(e -> e[5] == ["z"], effects)
@@ -346,8 +346,8 @@ end
     @test maximum(abs, X * basis) < 1e-12
 end
 
-@testset "ccc = add: rank deficiency beyond the split between states and periods" begin
-    add_call(panel, covariates) = () -> didint("y", "state", "year", panel; treated_states = INTEGRATION_TREATED, treatment_times = INPUT_TIMES,
+@testset "ccc = add: rank deficiency beyond the split between regions and periods" begin
+    add_call(panel, covariates) = () -> didint("y", "region", "year", panel; treated_regions = INTEGRATION_TREATED, treatment_times = INPUT_TIMES,
                                                ccc = "add", covariates = covariates, nperm = 9, seed = 1234)
     add_att(panel, covariates) = input_didint(panel; ccc = "add", agg = "sgt", covariates = covariates).att_sgt
     # A covariate that varies within every cell and is not related to x1
@@ -355,26 +355,26 @@ end
     with_z(z) = (panel = copy(INTEGRATION_PANEL); panel.z = Float64.(z); panel)
 
     # The ATT(s,t)'s of another least-squares solution of the first stage: the package's
-    # solution with `move[state]` added to the slopes of that state. The move must leave every
+    # solution with `move[region]` added to the slopes of that region. The move must leave every
     # fitted value unchanged (checked here), so both solutions fit equally well.
     function att_of_moved_solution(panel, covariates, move = Dict{String, Vector{Float64}}())
-        data = DataFrame(state_71X9yTx = String.(panel.state), time_71X9yTx = string.(Date.(panel.year)),
+        data = DataFrame(region_71X9yTx = String.(panel.region), time_71X9yTx = string.(Date.(panel.year)),
                          time_dmG5fpM = Date.(panel.year), outcome_71X9yTx = Float64.(panel.y))
         for cov in covariates
             data[!, cov] = Float64.(panel[!, cov])
         end
         demeaned = DiDInt.with_demeaned_columns(data, covariates)
         additive = DiDInt.estimate_additive_slopes(demeaned, DiDInt.demeaned_name.(covariates); null_space = false)
-        moved(state) = get(move, state, zeros(length(covariates)))
+        moved(region) = get(move, region, zeros(length(covariates)))
         X = Matrix{Float64}(demeaned[:, DiDInt.demeaned_name.(covariates)])
-        @test maximum(abs(dot(moved(data.state_71X9yTx[i]), X[i, :])) for i in 1:nrow(data)) < 1e-8
-        lambdas = combine(groupby(data, [:state_71X9yTx, :time_71X9yTx, :time_dmG5fpM])) do cell
-            state = cell.state_71X9yTx[1]
-            slopes = additive.gamma_states[:, additive.state_idx[state]] .+ moved(state) .+
+        @test maximum(abs(dot(moved(data.region_71X9yTx[i]), X[i, :])) for i in 1:nrow(data)) < 1e-8
+        lambdas = combine(groupby(data, [:region_71X9yTx, :time_71X9yTx, :time_dmG5fpM])) do cell
+            region = cell.region_71X9yTx[1]
+            slopes = additive.gamma_regions[:, additive.region_idx[region]] .+ moved(region) .+
                      additive.gamma_times[:, additive.time_idx[cell.time_71X9yTx[1]]]
             DataFrame(lambda = mean(cell.outcome_71X9yTx) - dot(slopes, [mean(cell[!, cov]) for cov in covariates]))
         end
-        lambda_df = DataFrame(state = lambdas.state_71X9yTx, time = lambdas.time_dmG5fpM, lambda = lambdas.lambda,
+        lambda_df = DataFrame(region = lambdas.region_71X9yTx, time = lambdas.time_dmG5fpM, lambda = lambdas.lambda,
                               lambda_index = 1:nrow(lambdas))
         dates = sort(unique(data.time_dmG5fpM))
         diff_df, _ = DiDInt.construct_diff_df(lambda_df, INTEGRATION_TREATED, Date.(INPUT_TIMES),
@@ -388,24 +388,24 @@ end
     @test isempty(rank_warnings(add_call(INTEGRATION_PANEL, ["x1", "x2"])))
     @test isempty(rank_warnings(add_call(with_z(noise), ["x1", "z"])))
 
-    # A covariate that is constant within the cells of one state and over time. That state's
-    # slope is not determined, and any value of it shifts all of the state's lambdas by the
+    # A covariate that is constant within the cells of one region and over time. That region's
+    # slope is not determined, and any value of it shifts all of the region's lambdas by the
     # same amount, which cancels in its long differences: the lambdas are not unique, the ATTs
-    # are, and nothing is said. This holds for a treated state and for a control state.
-    for state in ["s01", "s07"]
-        flat = with_z([s == state ? 5.0 : z for (s, z) in zip(INTEGRATION_PANEL.state, noise)])
+    # are, and nothing is said. This holds for a treated region and for a control region.
+    for region in ["s01", "s07"]
+        flat = with_z([s == region ? 5.0 : z for (s, z) in zip(INTEGRATION_PANEL.region, noise)])
         _, flat_fit = quiet_call(() -> first_stage_of(flat, "add", ["x1", "z"]))
         @test !isempty(flat_fit.lambda_shifts)
         @test isempty(rank_warnings(add_call(flat, ["x1", "z"])))
         @test isempty(dropped_warnings(add_call(flat, ["x1", "z"])))
-        # another solution, with any slope of z in that state, gives the same ATTs
-        @test att_of_moved_solution(flat, ["x1", "z"], Dict(state => [0.0, 1.0])) ≈ add_att(flat, ["x1", "z"]) rtol = 1e-8 atol = 1e-10
+        # another solution, with any slope of z in that region, gives the same ATTs
+        @test att_of_moved_solution(flat, ["x1", "z"], Dict(region => [0.0, 1.0])) ≈ add_att(flat, ["x1", "z"]) rtol = 1e-8 atol = 1e-10
     end
 
-    # A covariate that is constant within each cell of one state but changes over time: the
-    # lambdas of that state shift by different amounts, and the ATTs depend on the solution.
-    # For a control state, every ATT(s,t) that uses it is affected.
-    moving = with_z([s == "s07" ? Float64(yr - 2000)^2 : z for (s, yr, z) in zip(INTEGRATION_PANEL.state, INTEGRATION_PANEL.year, noise)])
+    # A covariate that is constant within each cell of one region but changes over time: the
+    # lambdas of that region shift by different amounts, and the ATTs depend on the solution.
+    # For a control region, every ATT(s,t) that uses it is affected.
+    moving = with_z([s == "s07" ? Float64(yr - 2000)^2 : z for (s, yr, z) in zip(INTEGRATION_PANEL.region, INTEGRATION_PANEL.year, noise)])
     warnings = rank_warnings(add_call(moving, ["x1", "z"]))
     @test length(warnings) == 1
     @test atts_affected(warnings[1])
@@ -417,7 +417,7 @@ end
     warnings = rank_warnings(add_call(cell_level, ["x1", "z"]))
     @test length(warnings) == 1 && atts_affected(warnings[1])
     # ... and one that is the same in every cell: it shifts the lambdas by amounts that are
-    # additive in state and period, so the ATTs are unaffected
+    # additive in region and period, so the ATTs are unaffected
     constant = with_z(fill(4.0, nrow(INTEGRATION_PANEL)))
     @test isempty(rank_warnings(add_call(constant, ["x1", "z"])))
     @test add_att(constant, ["x1", "z"]) ≈ add_att(INTEGRATION_PANEL, ["x1"]) rtol = 1e-8 atol = 1e-10
@@ -426,7 +426,7 @@ end
     # everywhere, affected if its constant differs from cell to cell
     same_relation = with_z(2 .* INTEGRATION_PANEL.x1 .+ 3)
     @test isempty(rank_warnings(add_call(same_relation, ["x1", "z"])))
-    # moving a state's slopes along the collinear direction: z = 2 x1 + 3, so (-2, 1) fits equally well
+    # moving a region's slopes along the collinear direction: z = 2 x1 + 3, so (-2, 1) fits equally well
     @test att_of_moved_solution(same_relation, ["x1", "z"], Dict("s07" => [-2.0, 1.0])) ≈ add_att(same_relation, ["x1", "z"]) rtol = 1e-8 atol = 1e-10
     # ... also when the covariate has a large mean, so that demeaning leaves rounding error of
     # about 1e-10 of its size: the rank is decided by the same relative tolerance as the
@@ -437,39 +437,39 @@ end
     @test add_att(large_mean, ["x1", "z"]) ≈ add_att(INTEGRATION_PANEL, ["x1"]) rtol = 1e-7 atol = 1e-9
     reordered = large_mean[[isodd(i) ? (i + 1) ÷ 2 : nrow(large_mean) - i ÷ 2 + 1 for i in 1:nrow(large_mean)], :]
     @test add_att(reordered, ["x1", "z"]) ≈ add_att(large_mean, ["x1", "z"]) rtol = 1e-7 atol = 1e-9
-    cell_constants = with_z(2 .* INTEGRATION_PANEL.x1 .+ [sin(yr + 3 * parse(Int, s[2:end])) for (s, yr) in zip(INTEGRATION_PANEL.state, INTEGRATION_PANEL.year)])
+    cell_constants = with_z(2 .* INTEGRATION_PANEL.x1 .+ [sin(yr + 3 * parse(Int, s[2:end])) for (s, yr) in zip(INTEGRATION_PANEL.region, INTEGRATION_PANEL.year)])
     warnings = rank_warnings(add_call(cell_constants, ["x1", "z"]))
     @test length(warnings) == 1 && atts_affected(warnings[1])
     @test maximum(abs, att_of_moved_solution(cell_constants, ["x1", "z"], Dict("s07" => [-2.0, 1.0])) .- add_att(cell_constants, ["x1", "z"])) > 1e-3
 
     # The warning is given once, and not again by the true jackknife's re-estimations
-    truejack_call() = didint("y", "state", "year", cell_level; treated_states = INTEGRATION_TREATED, treatment_times = INPUT_TIMES,
+    truejack_call() = didint("y", "region", "year", cell_level; treated_regions = INTEGRATION_TREATED, treatment_times = INPUT_TIMES,
                              ccc = "add", covariates = ["x1", "z"], truejack = true, nperm = 9, seed = 1234)
     @test length(rank_warnings(truejack_call)) == 1
 
     # didint_plot() shows the lambdas themselves and says when they are not uniquely determined
-    plot_call(panel) = () -> didint_plot("y", "state", "year", panel; treated_states = INTEGRATION_TREATED, treatment_times = INPUT_TIMES,
+    plot_call(panel) = () -> didint_plot("y", "region", "year", panel; treated_regions = INTEGRATION_TREATED, treatment_times = INPUT_TIMES,
                                          ccc = "add", covariates = ["x1", "z"])
     @test isempty(rank_warnings(plot_call(with_z(noise))))
     warnings = rank_warnings(plot_call(cell_level))
     @test length(warnings) == 1 && occursin("not uniquely determined", warnings[1])
 
     # The change in the ATT(s,t)'s when the lambdas move: a shift that is the same in every
-    # period of a state cancels, and a shift of a control's lambda in period t moves the ATTs
+    # period of a region cancels, and a shift of a control's lambda in period t moves the ATTs
     # of that period by its share of the control weights
-    lambda_df, fit = quiet_call(() -> first_stage_of(INTEGRATION_PANEL, "add", ["x1"]; treated_states = INTEGRATION_TREATED,
+    lambda_df, fit = quiet_call(() -> first_stage_of(INTEGRATION_PANEL, "add", ["x1"]; treated_regions = INTEGRATION_TREATED,
                                                      treatment_times = INPUT_TIMES))
-    data = DataFrame(state_71X9yTx = String.(INTEGRATION_PANEL.state), time_dmG5fpM = Date.(INTEGRATION_PANEL.year))
+    data = DataFrame(region_71X9yTx = String.(INTEGRATION_PANEL.region), time_dmG5fpM = Date.(INTEGRATION_PANEL.year))
     dates = Date.(sort(unique(INTEGRATION_PANEL.year)))
     diff_df, _ = DiDInt.construct_diff_df(lambda_df, INTEGRATION_TREATED, Date.(INPUT_TIMES), Dict(d => i for (i, d) in enumerate(dates)),
                                           dates, false, data)
-    cells = collect(zip(lambda_df.state, lambda_df.time))
-    by_state = Dict(cell => (cell[1] == "s07" ? 3.0 : cell[1] == "s01" ? -2.0 : 0.0) for cell in cells)
-    @test maximum(abs, DiDInt.additive_att_shifts(by_state, diff_df, "both")) < 1e-12
+    cells = collect(zip(lambda_df.region, lambda_df.time))
+    by_region = Dict(cell => (cell[1] == "s07" ? 3.0 : cell[1] == "s01" ? -2.0 : 0.0) for cell in cells)
+    @test maximum(abs, DiDInt.additive_att_shifts(by_region, diff_df, "both")) < 1e-12
     one_cell = Dict(cell => (cell == ("s07", Date(2006)) ? 1.0 : 0.0) for cell in cells)
     changes = DiDInt.additive_att_shifts(one_cell, diff_df, "none")
     treated_rows = diff_df[diff_df.treat .== 1, :]
-    n_controls = length(setdiff(unique(INTEGRATION_PANEL.state), INTEGRATION_TREATED))
+    n_controls = length(setdiff(unique(INTEGRATION_PANEL.region), INTEGRATION_TREATED))
     # s07 is a control: period 2006 is t for the ATT(s,2006)'s and the base period of the 2007 cohort
     expected = [row.t == Date(2006) ? -1 / n_controls : row.r1 == Date(2006) ? 1 / n_controls : 0.0 for row in eachrow(treated_rows)]
     @test changes ≈ expected atol = 1e-12
@@ -482,12 +482,12 @@ end
     @test size(N) == (4, 2) && rank(N) == 2
     @test maximum(abs, Z * N) < 1e-12
 
-    # The expected rank allows for a panel that falls apart into groups of states observed in
+    # The expected rank allows for a panel that falls apart into groups of regions observed in
     # disjoint sets of periods: one rank less per covariate and group
     @test DiDInt.count_panel_components(["A", "A", "B", "B"], ["1", "2", "1", "2"]) == 1
     @test DiDInt.count_panel_components(["A", "A", "B", "C", "C"], ["1", "2", "2", "3", "4"]) == 2
     @test DiDInt.count_panel_components(["A", "B", "C"], ["1", "2", "3"]) == 3
-    split_panel = filter(r -> (r.state <= "s06") == (r.year <= 2004), INTEGRATION_PANEL)
+    split_panel = filter(r -> (r.region <= "s06") == (r.year <= 2004), INTEGRATION_PANEL)
     @test isempty(rank_warnings(() -> first_stage_of(split_panel, "add", ["x1", "x2"])))
     _, split_fit = quiet_call(() -> first_stage_of(split_panel, "add", ["x1", "x2"]))
     @test isempty(split_fit.lambda_shifts)
@@ -497,9 +497,9 @@ end
     # x3 is collinear with x1 within cells; each jackknife replicate drops it as the full
     # sample does, so the jackknife standard error is the one with x1 alone
     panel = copy(INTEGRATION_PANEL)
-    panel.x3 = 2 .* panel.x1 .+ [sin(year + length(state)) for (state, year) in zip(panel.state, panel.year)]
+    panel.x3 = 2 .* panel.x1 .+ [sin(year + length(region)) for (region, year) in zip(panel.region, panel.year)]
     for ccc in ["hom", "time"]
-        call(covariates) = () -> didint_table("y", "state", "year", panel; treated_states = INTEGRATION_TREATED, treatment_times = INPUT_TIMES,
+        call(covariates) = () -> didint_table("y", "region", "year", panel; treated_regions = INTEGRATION_TREATED, treatment_times = INPUT_TIMES,
                                               ccc = ccc, agg = "cohort", covariates = covariates, truejack = true, nperm = 9, seed = 1234)
         @test length(dropped_warnings(call(["x1", "x3"]))) == 1
         with_x3 = quiet_call(call(["x1", "x3"]))

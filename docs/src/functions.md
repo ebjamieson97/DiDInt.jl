@@ -2,7 +2,7 @@
 
 ## `didint()` - Estimate ATT
 
-The function `didint()` estimates the ATT while adjusting for covariates that may vary by state, time, or both.
+The function `didint()` estimates the ATT while adjusting for covariates that may vary by region, time, or both.
 
 ```@docs
 didint

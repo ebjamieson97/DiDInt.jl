@@ -2,8 +2,8 @@
 # data_checks.jl: argument checks and data cleaning shared by didint() and didint_plot()  #
 #                                                                                         #
 #   Section 1: Checks of single arguments                                                 #
-#   Section 2: Treatment assignment (gvar, treated_states, treatment_times, policies)     #
-#   Section 3: Columns, missing values and states                                         #
+#   Section 2: Treatment assignment (gvar, treated_regions, treatment_times, policies)     #
+#   Section 3: Columns, missing values and regions                                         #
 #   Section 4: Dates                                                                      #
 #   Section 5: Covariates                                                                 #
 #   Section 6: Output for the Stata and R wrappers                                        #
@@ -89,40 +89,40 @@ function check_date_format(date_format)
     return date_format
 end
 
-function check_treated_states(treated_states, treatment_times)
+function check_treated_regions(treated_regions, treatment_times)
 
-    # `treated_states` and `treatment_times` as vectors of the same length, with each state
-    # listed once. A single treatment time applies to every treated state: common adoption is
-    # the one-cohort case of the same estimator. `treated_states` may be nothing (didint_plot
+    # `treated_regions` and `treatment_times` as vectors of the same length, with each region
+    # listed once. A single treatment time applies to every treated region: common adoption is
+    # the one-cohort case of the same estimator. `treated_regions` may be nothing (didint_plot
     # does not always need it).
     treatment_times = !(treatment_times isa AbstractVector) ? [treatment_times] : treatment_times
     if isempty(treatment_times)
         error("'treatment_times' must have at least one entry.")
     end
-    isnothing(treated_states) && return treated_states, treatment_times
+    isnothing(treated_regions) && return treated_regions, treatment_times
 
-    treated_states = !(treated_states isa AbstractVector) ? [treated_states] : treated_states
-    if length(treatment_times) == 1 && length(treated_states) > 1
-        treatment_times = fill(treatment_times[1], length(treated_states))
+    treated_regions = !(treated_regions isa AbstractVector) ? [treated_regions] : treated_regions
+    if length(treatment_times) == 1 && length(treated_regions) > 1
+        treatment_times = fill(treatment_times[1], length(treated_regions))
     end
-    if length(treatment_times) != length(treated_states)
-        error("'treatment_times' should either be the same length as the 'treated_states' vector or of length 1.")
+    if length(treatment_times) != length(treated_regions)
+        error("'treatment_times' should either be the same length as the 'treated_regions' vector or of length 1.")
     end
-    if !allunique(treated_states)
-        repeated = unique(s for s in treated_states if count(isequal(s), treated_states) > 1)
-        error("Each treated state can only have one treatment time, but the following states are listed more than once in 'treated_states' (or have more than one value in the 'gvar' column): $(join(repeated, ", ")).")
+    if !allunique(treated_regions)
+        repeated = unique(s for s in treated_regions if count(isequal(s), treated_regions) > 1)
+        error("Each treated region can only have one treatment time, but the following regions are listed more than once in 'treated_regions' (or have more than one value in the 'gvar' column): $(join(repeated, ", ")).")
     end
-    return treated_states, treatment_times
+    return treated_regions, treatment_times
 end
 
-function symbol_to_string(outcome, state, time, gvar)
+function symbol_to_string(outcome, region, time, gvar)
 
     outcome = typeof(outcome) <: Symbol ? string(outcome) : outcome
-    state = typeof(state) <: Symbol ? string(state) : state
+    region = typeof(region) <: Symbol ? string(region) : region
     time = typeof(time) <: Symbol ? string(time) : time
     gvar = typeof(gvar) <: Symbol ? string(gvar) : gvar
 
-    return outcome, state, time, gvar
+    return outcome, region, time, gvar
 end
 
 function start_end_date_checks(date_value, date_name, date_format)
@@ -151,42 +151,42 @@ end
 
 
 ###########################################################################################
-# Section 2: Treatment assignment (gvar, treated_states, treatment_times, policies)       #
+# Section 2: Treatment assignment (gvar, treated_regions, treatment_times, policies)       #
 ###########################################################################################
 
-function gvar_or_treatment_times(gvar, treatment_times, treated_states, data, state;
+function gvar_or_treatment_times(gvar, treatment_times, treated_regions, data, region;
                                   event = false, check = "estimate_didint")
 
-    # The treated states and their treatment times, from the `gvar` column or from the
-    # `treated_states` and `treatment_times` arguments (one or the other)
+    # The treated regions and their treatment times, from the `gvar` column or from the
+    # `treated_regions` and `treatment_times` arguments (one or the other)
     if isnothing(gvar)
         # treatment_times method being used
         if isnothing(treatment_times)
             error("If 'gvar' is not specified, then 'treatment_times' must be specified!")
         end
 
-        # Check treated_states only when needed
-        if isnothing(treated_states) && (event || check == "estimate_didint")
-            error("If 'gvar' is not specified, then 'treated_states' must also be specified!")
+        # Check treated_regions only when needed
+        if isnothing(treated_regions) && (event || check == "estimate_didint")
+            error("If 'gvar' is not specified, then 'treated_regions' must also be specified!")
         end
 
-        return treated_states, treatment_times
+        return treated_regions, treatment_times
     else
-        # gvar method is being used: a state is treated if its gvar is not missing and not 0
-        if !isnothing(treatment_times) || !isnothing(treated_states)
-            error("If 'gvar' is specified, do not specify 'treatment_times' and 'treated_states'!")
+        # gvar method is being used: a region is treated if its gvar is not missing and not 0
+        if !isnothing(treatment_times) || !isnothing(treated_regions)
+            error("If 'gvar' is specified, do not specify 'treatment_times' and 'treated_regions'!")
         end
 
-        mask = .!ismissing.(data[!, state]) .&& .!ismissing.(data[!, gvar]) .&& data[!, gvar] .!= 0 .&& data[!, gvar] .!= "0" .&& data[!, gvar] .!= "0.0"
-        filtered = unique(data[mask, [state, gvar]])
-        treated_states = filtered[!, state]
+        mask = .!ismissing.(data[!, region]) .&& .!ismissing.(data[!, gvar]) .&& data[!, gvar] .!= 0 .&& data[!, gvar] .!= "0" .&& data[!, gvar] .!= "0.0"
+        filtered = unique(data[mask, [region, gvar]])
+        treated_regions = filtered[!, region]
         treatment_times = filtered[!, gvar]
 
-        return treated_states, treatment_times
+        return treated_regions, treatment_times
     end
 end
 
-# Policy label of every treated state when neither `pvar` nor `treated_policies` is given
+# Policy label of every treated region when neither `pvar` nor `treated_policies` is given
 const DEFAULT_POLICY = "1"
 
 function normalize_policy_label(value)
@@ -201,100 +201,100 @@ function normalize_policy_label(value)
     return label in ("", "0", "0.0") ? nothing : String(label)
 end
 
-function policy_assignments(pvar, treated_policies, treated_states, gvar, data, state)
+function policy_assignments(pvar, treated_policies, treated_regions, gvar, data, region)
 
-    # Policy of each treated state, keyed by the state as a string. Mirrors gvar /
-    # treatment_times: `pvar` names a column holding each state's policy, `treated_policies`
-    # gives one policy per element of `treated_states`; use one or the other. Without either,
-    # every treated state has the same policy.
-    states = treated_states isa AbstractVector ? treated_states : [treated_states]
+    # Policy of each treated region, keyed by the region as a string. Mirrors gvar /
+    # treatment_times: `pvar` names a column holding each region's policy, `treated_policies`
+    # gives one policy per element of `treated_regions`; use one or the other. Without either,
+    # every treated region has the same policy.
+    regions = treated_regions isa AbstractVector ? treated_regions : [treated_regions]
     if !isnothing(pvar) && !isnothing(treated_policies)
         error("Specify either 'pvar' or 'treated_policies', not both!")
     end
     if isnothing(pvar) && isnothing(treated_policies)
-        return Dict(string(s) => DEFAULT_POLICY for s in states)
+        return Dict(string(s) => DEFAULT_POLICY for s in regions)
     end
 
     if !isnothing(treated_policies)
         if !isnothing(gvar)
-            error("'treated_policies' is matched to 'treated_states' by position, so it cannot be used with 'gvar'. Use 'pvar' instead.")
+            error("'treated_policies' is matched to 'treated_regions' by position, so it cannot be used with 'gvar'. Use 'pvar' instead.")
         end
         policies = treated_policies isa AbstractVector ? treated_policies : [treated_policies]
-        if length(policies) == 1 && length(states) > 1
-            policies = fill(policies[1], length(states))
+        if length(policies) == 1 && length(regions) > 1
+            policies = fill(policies[1], length(regions))
         end
-        if length(policies) != length(states)
-            error("'treated_policies' should either be the same length as the 'treated_states' vector or of length 1.")
+        if length(policies) != length(regions)
+            error("'treated_policies' should either be the same length as the 'treated_regions' vector or of length 1.")
         end
         labels = normalize_policy_label.(policies)
         if any(isnothing, labels)
-            error("Every treated state needs a policy: 'treated_policies' cannot contain missing, 0, \"0\" or \"\".")
+            error("Every treated region needs a policy: 'treated_policies' cannot contain missing, 0, \"0\" or \"\".")
         end
-        return Dict(string(s) => label for (s, label) in zip(states, labels))
+        return Dict(string(s) => label for (s, label) in zip(regions, labels))
     end
 
-    # pvar: the policy must be constant within a state and present for every treated state
+    # pvar: the policy must be constant within a region and present for every treated region
     pvar = string(pvar)
     if !(pvar in names(data))
         error("The 'pvar' column $pvar could not be found in the data.")
     end
     assignments = Dict{String, String}()
-    for s in states
-        labels = unique(normalize_policy_label.(data[isequal.(data[!, state], s), pvar]))
+    for s in regions
+        labels = unique(normalize_policy_label.(data[isequal.(data[!, region], s), pvar]))
         labels = filter(!isnothing, labels)
         if isempty(labels)
-            error("No policy found in the 'pvar' column $pvar for treated state $s.")
+            error("No policy found in the 'pvar' column $pvar for treated region $s.")
         elseif length(labels) > 1
-            error("The 'pvar' column $pvar is not constant within state $s: found $(join(labels, ", ")).")
+            error("The 'pvar' column $pvar is not constant within region $s: found $(join(labels, ", ")).")
         end
         assignments[string(s)] = labels[1]
     end
     return assignments
 end
 
-function validate_treated_states(treated_states, treatment_times, data_copy)
+function validate_treated_regions(treated_regions, treatment_times, data_copy)
 
-    # Drop, with a warning, the treated states that are not in the data
-    missing_states = setdiff(treated_states, data_copy.state_71X9yTx)
-    if !isempty(missing_states)
-        @warn "The following 'treated_states' could not be found in the data $(join(missing_states, ", ")).\nOnly found the following states $(join(unique(data_copy.state_71X9yTx), ", "))"
-        keep_mask = treated_states .∉ Ref(missing_states)
-        treated_states = treated_states[keep_mask]
+    # Drop, with a warning, the treated regions that are not in the data
+    missing_regions = setdiff(treated_regions, data_copy.region_71X9yTx)
+    if !isempty(missing_regions)
+        @warn "The following 'treated_regions' could not be found in the data $(join(missing_regions, ", ")).\nOnly found the following regions $(join(unique(data_copy.region_71X9yTx), ", "))"
+        keep_mask = treated_regions .∉ Ref(missing_regions)
+        treated_regions = treated_regions[keep_mask]
         treatment_times = treatment_times[keep_mask]
-        if length(treated_states) == 0 || length(treatment_times) == 0
-            error("No valid 'treated_states' were found in the data.")
+        if length(treated_regions) == 0 || length(treatment_times) == 0
+            error("No valid 'treated_regions' were found in the data.")
         end
     end
-    return treated_states, treatment_times
+    return treated_regions, treatment_times
 end
 
-function check_treatment_windows(treated_states, treatment_times, data_copy)
+function check_treatment_windows(treated_regions, treatment_times, data_copy)
 
-    # Every treated state needs an observation before its treatment time (for the base period)
+    # Every treated region needs an observation before its treatment time (for the base period)
     # and one at or after it
-    for (s, treat_time) in zip(treated_states, treatment_times)
-        state_dates = data_copy[data_copy.state_71X9yTx .== s, :time_71X9yTx]
-        earliest = minimum(state_dates)
-        latest = maximum(state_dates)
+    for (s, treat_time) in zip(treated_regions, treatment_times)
+        region_dates = data_copy[data_copy.region_71X9yTx .== s, :time_71X9yTx]
+        earliest = minimum(region_dates)
+        latest = maximum(region_dates)
         if !(earliest < treat_time)
-            error("For state $s, the earliest date for which there is non-missing value ($earliest) is not strictly less than the treatment time ($treat_time).")
+            error("For region $s, the earliest date for which there is non-missing value ($earliest) is not strictly less than the treatment time ($treat_time).")
         end
         if !(treat_time <= latest)
-            error("For state $s, the treatment time ($treat_time) is greater than the last date ($latest) for which there is a non-missing observation.")
+            error("For region $s, the treatment time ($treat_time) is greater than the last date ($latest) for which there is a non-missing observation.")
         end
     end
 end
 
 
 ###########################################################################################
-# Section 3: Columns, missing values and states                                           #
+# Section 3: Columns, missing values and regions                                           #
 ###########################################################################################
 
-function validate_data(data_copy, outcome, state, time, covariates, treatment_times, date_format;
+function validate_data(data_copy, outcome, region, time, covariates, treatment_times, date_format;
                                    warn_missing_covariates = true)
 
-    # Ensure the specified outcome, state, and time columns exist in the data
-    missing_cols = [col for col in [outcome, state, time] if !(col in names(data_copy))]
+    # Ensure the specified outcome, region, and time columns exist in the data
+    missing_cols = [col for col in [outcome, region, time] if !(col in names(data_copy))]
     if !isempty(missing_cols)
         error("The following columns could not be found in the data ", join(missing_cols, ", "))
     end
@@ -381,11 +381,11 @@ function drop_missing_rows(data_copy, column, label)
     return data_copy
 end
 
-function check_missing_vals(data_copy, state, time, covariates)
+function check_missing_vals(data_copy, region, time, covariates)
 
-    # Drop the rows with a missing outcome, state, time or covariate
+    # Drop the rows with a missing outcome, region, time or covariate
     data_copy = drop_missing_rows(data_copy, "outcome_71X9yTx", "'outcome'")
-    data_copy = drop_missing_rows(data_copy, state, "'state'")
+    data_copy = drop_missing_rows(data_copy, region, "'region'")
     data_copy = drop_missing_rows(data_copy, time, "'time'")
     if !(isnothing(covariates))
         for cov in covariates
@@ -396,35 +396,35 @@ function check_missing_vals(data_copy, state, time, covariates)
     return data_copy
 end
 
-function validate_state_types(treated_states, data_copy, state)
+function validate_region_types(treated_regions, data_copy, region)
 
-    # Validate that treated_states and the state column have compatible types.
+    # Validate that treated_regions and the region column have compatible types.
     # Both must be either numeric or string types.
 
-    treated_states_type = Base.nonmissingtype(eltype(treated_states))
-    state_column_type = Base.nonmissingtype(eltype(data_copy[!, state]))
+    treated_regions_type = Base.nonmissingtype(eltype(treated_regions))
+    region_column_type = Base.nonmissingtype(eltype(data_copy[!, region]))
 
-    if !((treated_states_type <: Number && state_column_type <: Number) ||
-         (treated_states_type <: AbstractString && state_column_type <: AbstractString))
-        error("'treated_states' and the 'state' column ($state) must both be numerical or both be strings.\n" *
-              "Instead, found 'treated_states' $treated_states_type and '$state' $state_column_type.")
+    if !((treated_regions_type <: Number && region_column_type <: Number) ||
+         (treated_regions_type <: AbstractString && region_column_type <: AbstractString))
+        error("'treated_regions' and the 'region' column ($region) must both be numerical or both be strings.\n" *
+              "Instead, found 'treated_regions' $treated_regions_type and '$region' $region_column_type.")
     end
 end
 
-function validate_string_treated_states(data_copy; treated_states = nothing)
+function validate_string_treated_regions(data_copy; treated_regions = nothing)
 
-    # Convert the states (and the treated states) to strings
-    data_copy.state_71X9yTx = string.(data_copy.state_71X9yTx)
-    if isnothing(treated_states)
-        return data_copy, treated_states
+    # Convert the regions (and the treated regions) to strings
+    data_copy.region_71X9yTx = string.(data_copy.region_71X9yTx)
+    if isnothing(treated_regions)
+        return data_copy, treated_regions
     end
-    treated_states = string.(treated_states)
-    check_states = unique(data_copy.state_71X9yTx)
-    missing_states = setdiff(treated_states, check_states)
-    if !isempty(missing_states)
-        error("The states $missing_states could not be found among the states in the data $check_states")
+    treated_regions = string.(treated_regions)
+    check_regions = unique(data_copy.region_71X9yTx)
+    missing_regions = setdiff(treated_regions, check_regions)
+    if !isempty(missing_regions)
+        error("The regions $missing_regions could not be found among the regions in the data $check_regions")
     end
-    return data_copy, treated_states
+    return data_copy, treated_regions
 
 end
 

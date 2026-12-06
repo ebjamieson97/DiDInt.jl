@@ -19,53 +19,53 @@ end
 
 Random.seed!(1234)
 
-# Load merit data for testing and build treated_states and treated_times
-test_data = CSV.read(joinpath(@__DIR__, "data", "merit.csv"), DataFrame)
-test_data.state = string.(test_data.state)
-treated_states = ["34", "57", "58", "59", "61", "64", "71", "72", "85", "88"]
-control_states = ["11", "12", "13", "14", "15", "16", "21", "22", "23", "31", 
+# Load merit data for testing and build treated_regions and treated_times
+test_data = rename!(CSV.read(joinpath(@__DIR__, "data", "merit.csv"), DataFrame), :state => :region)
+test_data.region = string.(test_data.region)
+treated_regions = ["34", "57", "58", "59", "61", "64", "71", "72", "85", "88"]
+control_regions = ["11", "12", "13", "14", "15", "16", "21", "22", "23", "31", 
                   "32", "33", "35", "41", "42", "43", "44", "45", "46", "47",
                   "51", "52", "53", "54", "55", "56", "62", "63", "73", "74",
                   "81", "82", "83", "84", "86", "87", "91", "92", "93", "94", "95"]
-const CONTROL_STATES = control_states
-selected_controls = shuffle(control_states)[1:10]
-selected_states = vcat(selected_controls, treated_states)
+const CONTROL_REGIONS = control_regions
+selected_controls = shuffle(control_regions)[1:10]
+selected_regions = vcat(selected_controls, treated_regions)
 const TEST_DATA_FULL = test_data
-TEST_DATA_FULL[(TEST_DATA_FULL.state .== "95") .& (TEST_DATA_FULL.year .== 2000), :asian] .= 1
-TEST_DATA_FULL[(TEST_DATA_FULL.state .== "95") .& (TEST_DATA_FULL.year .== 2000), :male] .= 1
-TEST_DATA_FULL[(TEST_DATA_FULL.state .== "95") .& (TEST_DATA_FULL.year .== 2000), :black] .= 1
-test_data_selected = filter(row -> row.state ∈ selected_states, test_data)
+TEST_DATA_FULL[(TEST_DATA_FULL.region .== "95") .& (TEST_DATA_FULL.year .== 2000), :asian] .= 1
+TEST_DATA_FULL[(TEST_DATA_FULL.region .== "95") .& (TEST_DATA_FULL.year .== 2000), :male] .= 1
+TEST_DATA_FULL[(TEST_DATA_FULL.region .== "95") .& (TEST_DATA_FULL.year .== 2000), :black] .= 1
+test_data_selected = filter(row -> row.region ∈ selected_regions, test_data)
 const TEST_DATA = test_data_selected
-const TREATED_STATES = unique(TEST_DATA[TEST_DATA.merit .== 1, "state"])
-treated_times = Vector{Number}(undef, length(TREATED_STATES))
-for i in eachindex(TREATED_STATES)
-    year_values = TEST_DATA[(string.(TEST_DATA.state) .== TREATED_STATES[i]) .& (TEST_DATA.merit .== 1), "year"]
+const TREATED_REGIONS = unique(TEST_DATA[TEST_DATA.merit .== 1, "region"])
+treated_times = Vector{Number}(undef, length(TREATED_REGIONS))
+for i in eachindex(TREATED_REGIONS)
+    year_values = TEST_DATA[(string.(TEST_DATA.region) .== TREATED_REGIONS[i]) .& (TEST_DATA.merit .== 1), "year"]
     treated_times[i] = minimum(year_values)
 end
 const TREATED_TIMES = treated_times
 # Also build test data that has a bunch of missing entries for robustness checks
 test_data_missing = allowmissing(copy(TEST_DATA))
-cols_to_randomize = ["asian", "black", "male", "merit", "coll", "year", "state"]
+cols_to_randomize = ["asian", "black", "male", "merit", "coll", "year", "region"]
 for col in cols_to_randomize
     test_data_missing[:, col] = ifelse.(rand(nrow(test_data_missing)) .< 0.15, missing, test_data_missing[:, col])
 end
 const TEST_DATA_MISSING = test_data_missing
 
 # Make a copy of TEST_DATA that uses a gvar column 
-const TEST_DATA_GVAR = transform(groupby(TEST_DATA, :state), [:year, :merit] => ((y, m) -> isempty(y[m .== 1]) ? missing : minimum(y[m .== 1])) => :gvar)
+const TEST_DATA_GVAR = transform(groupby(TEST_DATA, :region), [:year, :merit] => ((y, m) -> isempty(y[m .== 1]) ? missing : minimum(y[m .== 1])) => :gvar)
 
 # Make a copy of TEST_DATA that has string columns for time 
 const TEST_DATA_STR = transform(TEST_DATA, :year => ByRow(string) => :year)
 
 # ── Edgecase test data ──────────────────────────────────────────────
-# two treated states in different cohorts and one control: every ATT(s,t) has a single control
+# two treated regions in different cohorts and one control: every ATT(s,t) has a single control
 _t1 = "88"
 _t2 = "71"
 
-const EC_CONTROL    = CONTROL_STATES[1]
-const EC_STATES_STAG = [_t1, _t2]
+const EC_CONTROL    = CONTROL_REGIONS[1]
+const EC_REGIONS_STAG = [_t1, _t2]
 const EC_TIMES_STAG  = [2000, 1991]
-const TEST_DATA_EC_STAG = filter(r -> r.state ∈ [_t1, _t2, EC_CONTROL], TEST_DATA_FULL)
+const TEST_DATA_EC_STAG = filter(r -> r.region ∈ [_t1, _t2, EC_CONTROL], TEST_DATA_FULL)
 
 # Run tests
 @testset "DiDInt.jl" begin

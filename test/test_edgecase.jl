@@ -1,20 +1,20 @@
 # The edgecase procedure: an ATT(s,t) whose regression has exactly two rows
-# (the treated state and a single control) gets its SE from the lambdas' covariance matrix
+# (the treated region and a single control) gets its SE from the lambdas' covariance matrix
 # instead of leaving it missing. Estimates must not depend on edgecase.
 @testset "edgecase returns finite SEs for two-row ATT(s,t) regressions, with identical estimates" begin
-    for ccc in ["int", "state", "time", "hom"]
-        # Staggered: two treated states in different cohorts and one control, so every ATT(s,t)
+    for ccc in ["int", "region", "time", "hom"]
+        # Staggered: two treated regions in different cohorts and one control, so every ATT(s,t)
         # regression has two rows. Sub-aggregates with a single ATT(s,t) report its SE;
         # those with several get their SE from the spread of their ATT(s,t)'s either way.
-        for agg in ["cohort", "state", "simple", "sgt", "time", "calendar"]
+        for agg in ["cohort", "region", "simple", "sgt", "time", "calendar"]
             suffix = DiDInt.SUB_AGG_SPECS[agg].suffix
             sub_att = Symbol(suffix)
             sub_se = Symbol("se_" * suffix)
-            edge = didint_table("coll", "state", "year", TEST_DATA_EC_STAG;
-                                 treated_states = EC_STATES_STAG, treatment_times = EC_TIMES_STAG, edgecase = true,
+            edge = didint_table("coll", "region", "year", TEST_DATA_EC_STAG;
+                                 treated_regions = EC_REGIONS_STAG, treatment_times = EC_TIMES_STAG, edgecase = true,
                                  covariates = [:male, :asian, :black], ccc = ccc, agg = agg, nperm = 1)
-            no_edge = didint_table("coll", "state", "year", TEST_DATA_EC_STAG;
-                                    treated_states = EC_STATES_STAG, treatment_times = EC_TIMES_STAG, edgecase = false,
+            no_edge = didint_table("coll", "region", "year", TEST_DATA_EC_STAG;
+                                    treated_regions = EC_REGIONS_STAG, treatment_times = EC_TIMES_STAG, edgecase = false,
                                     covariates = [:male, :asian, :black], ccc = ccc, agg = agg, nperm = 1)
 
             # The edgecase run never leaves a sub-aggregate SE missing; the normal run does
@@ -31,13 +31,13 @@
         end
 
         # Common adoption (one cohort) with one control: every ATT(s,t) is an edge case
-        for treated_states in [["71"], ["71", "34"]]
-            data = filter(r -> r.state ∈ [treated_states..., EC_CONTROL], TEST_DATA_FULL)
-            edge = didint_table("coll", "state", "year", data;
-                                 treated_states = treated_states, treatment_times = 1991, edgecase = true,
+        for treated_regions in [["71"], ["71", "34"]]
+            data = filter(r -> r.region ∈ [treated_regions..., EC_CONTROL], TEST_DATA_FULL)
+            edge = didint_table("coll", "region", "year", data;
+                                 treated_regions = treated_regions, treatment_times = 1991, edgecase = true,
                                  covariates = [:male, :asian, :black], ccc = ccc, agg = "sgt", nperm = 1)
-            no_edge = didint_table("coll", "state", "year", data;
-                                    treated_states = treated_states, treatment_times = 1991, edgecase = false,
+            no_edge = didint_table("coll", "region", "year", data;
+                                    treated_regions = treated_regions, treatment_times = 1991, edgecase = false,
                                     covariates = [:male, :asian, :black], ccc = ccc, agg = "sgt", nperm = 1)
             @test all(x -> !ismissing(x) && isfinite(x), edge.se_att_sgt)
             @test all(ismissing, no_edge.se_att_sgt)

@@ -26,9 +26,9 @@ estimates. Its fields hold the estimates as tables:
   column(s) (for example `treatment_time` under `agg = "cohort"`). `weight` is the weight of each
   sub-aggregate in the aggregate ATT (or in its policy's ATT); it is `missing` when the sub-aggregates are
   weighted equally (`weighting = "none"` or `"diff"`).
-- `att_st::DataFrame`: the ATT of each treated state (`state`) in each period (`t`) from its treatment time
-  (`gvar`) on, from which every other estimate is computed, with the number of control states behind it
-  (`n_controls`) and the treated state's numbers of observations (`n_t` in period `t`; `n` in period `t`
+- `att_st::DataFrame`: the ATT of each treated region (`region`) in each period (`t`) from its treatment time
+  (`gvar`) on, from which every other estimate is computed, with the number of control regions behind it
+  (`n_controls`) and the treated region's numbers of observations (`n_t` in period `t`; `n` in period `t`
   and in the period before treatment, `r1`, together).
 - `specs::NamedTuple`: the specification that was estimated (`agg`, `ccc`, `weighting`, `nperm`, `seed`,
   the period length and date range, and so on).
@@ -47,7 +47,7 @@ standard error and p-value), `jknife_se` and `jknife_pval` (jackknife standard e
 
 # Example
 ```julia
-result = didint("coll", "state", "year", data; treated_states = states, treatment_times = times)
+result = didint("coll", "state", "year", data; treated_regions = regions, treatment_times = times)
 result                 # prints a summary
 result.agg             # the aggregate ATT with its standard errors and p-values
 result.sub             # the sub-aggregate ATTs
@@ -114,7 +114,7 @@ function DiDIntResult(table::DataFrame, att_st::DataFrame, specs::NamedTuple)
         end
     end
 
-    # The ATT of each treated state and period; the policy only matters for the policy aggregations
+    # The ATT of each treated region and period; the policy only matters for the policy aggregations
     att_st = is_policy_agg(agg_option) ? copy(att_st) : select(att_st, Not(:policy))
 
     return DiDIntResult(agg, sub, att_st, specs, table)
@@ -125,12 +125,12 @@ end
 # Section 3: Display                                                                      #
 ###########################################################################################
 
-const MODEL_LABELS = Dict("hom" => "Homogeneous DID-INT", "state" => "Region-Varying DID-INT",
+const MODEL_LABELS = Dict("hom" => "Homogeneous DID-INT", "region" => "Region-Varying DID-INT",
                           "time" => "Time-Varying DID-INT", "add" => "Two One-Way DID-INT",
                           "int" => "Two-Way DID-INT")
 
 const GROUP_LABELS = Dict("cohort" => "treatment time", "simple" => "treatment time and period",
-                          "state" => "treated state", "sgt" => "treated state and period",
+                          "region" => "treated region", "sgt" => "treated region and period",
                           "time" => "periods since treatment", "calendar" => "period",
                           "policy" => "policy", "policy_gt" => "policy, treatment time and period",
                           "policy_cohort" => "policy and treatment time", "policy_calendar" => "policy and period",
@@ -166,7 +166,7 @@ function Base.show(io::IO, ::MIME"text/plain", result::DiDIntResult)
     end
     println(io, "  Aggregation:      \"", specs.agg, "\" (by ", GROUP_LABELS[specs.agg], ")")
     println(io, "  Weighting:        \"", specs.weighting, "\"")
-    println(io, "  Controls:         ", specs.notyet ? "never-treated and not-yet-treated states" : "never-treated states")
+    println(io, "  Controls:         ", specs.notyet ? "never-treated and not-yet-treated regions" : "never-treated regions")
     println(io, "  Periods:          ", specs.period, ", from ", specs.start_date, " to ", specs.end_date)
     println(io, "  Standard errors:  ", uppercase(specs.hc), " (se) and jackknife (jknife_se)")
     println(io, "  Permutations:     ", ismissing(specs.nperm) ? "randomization inference was not performed" : string(specs.nperm, " (seed ", specs.seed, ")"))

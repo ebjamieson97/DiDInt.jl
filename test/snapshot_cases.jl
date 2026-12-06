@@ -49,22 +49,22 @@ normal!(r::SplitMix64) = sqrt(-2 * log(1 - unif!(r))) * cos(2π * unif!(r))
 # ── Synthetic panel generator ─────────────────────────────────────────────────────────
 
 """
-    make_synthetic_panel(; n_states, years, cohorts, seed)
+    make_synthetic_panel(; n_regions, years, cohorts, seed)
 
-Individual-level panel with `n_states` states (labelled "s01", "s02", ...) observed in
-every year of `years`. `cohorts` maps a state label to its treatment year; all other
-states are never treated. Features:
-- cell sizes n_{s,t} that vary by state and period,
-- state and year fixed effects plus a state-by-period shock (state-level noise),
+Individual-level panel with `n_regions` regions (labelled "s01", "s02", ...) observed in
+every year of `years`. `cohorts` maps a region label to its treatment year; all other
+regions are never treated. Features:
+- cell sizes n_{s,t} that vary by region and period,
+- region and year fixed effects plus a region-by-period shock (region-level noise),
 - covariates `x1` (continuous) and `x2` (binary) whose distributions drift over time at
-  state-specific rates, with a time-varying coefficient on `x1` so `ccc` matters,
+  region-specific rates, with a time-varying coefficient on `x1` so `ccc` matters,
 - effect path 0.2 + 0.1 e in event time e = t - g ≥ 0.
 """
-function make_synthetic_panel(; n_states::Int, years::AbstractVector{Int},
+function make_synthetic_panel(; n_regions::Int, years::AbstractVector{Int},
                               cohorts::Dict{String, Int}, seed::Integer)
     rng = SplitMix64(UInt64(seed))
-    state_col = String[]; year_col = Int[]; y_col = Float64[]; x1_col = Float64[]; x2_col = Float64[]
-    for s in 1:n_states
+    region_col = String[]; year_col = Int[]; y_col = Float64[]; x1_col = Float64[]; x2_col = Float64[]
+    for s in 1:n_regions
         label = "s" * lpad(string(s), 2, '0')
         alpha_s = 0.5 * normal!(rng)
         x1_drift = 0.15 * ((s % 4) - 1.5) / 1.5
@@ -77,45 +77,45 @@ function make_synthetic_panel(; n_states::Int, years::AbstractVector{Int},
             effect = (isnothing(g) || yr < g) ? 0.0 : 0.2 + 0.1 * (yr - g)
             p_x2 = clamp(0.3 + x2_drift * (k - 1), 0.05, 0.95)
             for _ in 1:n_st
-                x1 = 0.2 * s / n_states + x1_drift * (k - 1) + normal!(rng)
+                x1 = 0.2 * s / n_regions + x1_drift * (k - 1) + normal!(rng)
                 x2 = unif!(rng) < p_x2 ? 1.0 : 0.0
                 y = alpha_s + beta_t + (0.5 + 0.1 * k) * x1 + 0.3 * x2 + effect + shock_st + 0.5 * normal!(rng)
-                push!(state_col, label); push!(year_col, yr); push!(y_col, y)
+                push!(region_col, label); push!(year_col, yr); push!(y_col, y)
                 push!(x1_col, x1); push!(x2_col, x2)
             end
         end
     end
-    return DataFrame(state = state_col, year = year_col, y = y_col, x1 = x1_col, x2 = x2_col)
+    return DataFrame(region = region_col, year = year_col, y = y_col, x1 = x1_col, x2 = x2_col)
 end
 
 # ── Datasets ──────────────────────────────────────────────────────────────────────────
 
 # The merit subset used by the existing tests (runtests.jl), hard-coded so it does not
 # depend on the global RNG: the 10 controls drawn there by shuffle() under seed 1234,
-# with the same edit to state 95 in 2000.
+# with the same edit to region 95 in 2000.
 const MERIT_SNAPSHOT_CONTROLS = ["31", "12", "92", "91", "95", "73", "83", "33", "62", "74"]
 const MERIT_SNAPSHOT_TREATED = ["34", "57", "58", "59", "61", "64", "71", "72", "85", "88"]
-# Each treated state's first year with merit == 1 (TREATED_TIMES in runtests.jl)
+# Each treated region's first year with merit == 1 (TREATED_TIMES in runtests.jl)
 const MERIT_SNAPSHOT_TIMES = [2000, 1998, 1993, 1997, 1999, 1996, 1991, 1998, 1997, 2000]
-# Common-adoption tests pass TREATED_TIMES[1] (state 34's year) for every treated state
+# Common-adoption tests pass TREATED_TIMES[1] (region 34's year) for every treated region
 const MERIT_SNAPSHOT_COMMON_TIME = 2000
 
 function load_merit_snapshot_data()
-    data = CSV.read(joinpath(@__DIR__, "data", "merit.csv"), DataFrame)
-    data.state = string.(data.state)
-    sel = (data.state .== "95") .& (data.year .== 2000)
+    data = rename!(CSV.read(joinpath(@__DIR__, "data", "merit.csv"), DataFrame), :state => :region)
+    data.region = string.(data.region)
+    sel = (data.region .== "95") .& (data.year .== 2000)
     data[sel, :asian] .= 1
     data[sel, :male] .= 1
     data[sel, :black] .= 1
     keep = vcat(MERIT_SNAPSHOT_CONTROLS, MERIT_SNAPSHOT_TREATED)
-    return filter(row -> row.state ∈ keep, data)
+    return filter(row -> row.region ∈ keep, data)
 end
 
 const SYNTH_YEARS = collect(2001:2008)
-# Three cohorts (2004, 2006, 2007) and seven never-treated states
+# Three cohorts (2004, 2006, 2007) and seven never-treated regions
 const SYNTH_STAG_COHORTS = Dict("s01" => 2004, "s02" => 2004, "s03" => 2006,
                                 "s04" => 2006, "s05" => 2007)
-# One cohort (2005) of four treated states and six never-treated states
+# One cohort (2005) of four treated regions and six never-treated regions
 const SYNTH_COMMON_COHORTS = Dict("s01" => 2005, "s02" => 2005, "s03" => 2005, "s04" => 2005)
 
 """
@@ -126,38 +126,38 @@ covariates). Each entry describes one snapshot file `test/snapshots/<name>.csv`.
 """
 function snapshot_datasets()
     merit = load_merit_snapshot_data()
-    synth_stag = make_synthetic_panel(n_states = 12, years = SYNTH_YEARS,
+    synth_stag = make_synthetic_panel(n_regions = 12, years = SYNTH_YEARS,
                                       cohorts = SYNTH_STAG_COHORTS, seed = 20260101)
-    synth_common = make_synthetic_panel(n_states = 10, years = SYNTH_YEARS,
+    synth_common = make_synthetic_panel(n_regions = 10, years = SYNTH_YEARS,
                                         cohorts = SYNTH_COMMON_COHORTS, seed = 20260202)
-    stag_states = sort(collect(keys(SYNTH_STAG_COHORTS)))
-    common_states = sort(collect(keys(SYNTH_COMMON_COHORTS)))
+    stag_regions = sort(collect(keys(SYNTH_STAG_COHORTS)))
+    common_regions = sort(collect(keys(SYNTH_COMMON_COHORTS)))
     return Dict(
         "merit_stag" => (data = merit, outcome = "coll",
-                         treat = (treated_states = MERIT_SNAPSHOT_TREATED,
+                         treat = (treated_regions = MERIT_SNAPSHOT_TREATED,
                                   treatment_times = MERIT_SNAPSHOT_TIMES),
                          covariates = [:male, :asian, :black]),
         "merit_common" => (data = merit, outcome = "coll",
-                           treat = (treated_states = MERIT_SNAPSHOT_TREATED,
+                           treat = (treated_regions = MERIT_SNAPSHOT_TREATED,
                                     treatment_times = MERIT_SNAPSHOT_COMMON_TIME),
                            covariates = [:male, :asian, :black]),
         "synth_stag" => (data = synth_stag, outcome = "y",
-                         treat = (treated_states = stag_states,
-                                  treatment_times = [SYNTH_STAG_COHORTS[s] for s in stag_states]),
+                         treat = (treated_regions = stag_regions,
+                                  treatment_times = [SYNTH_STAG_COHORTS[s] for s in stag_regions]),
                          covariates = [:x1, :x2]),
         "synth_common" => (data = synth_common, outcome = "y",
-                           treat = (treated_states = common_states,
-                                    treatment_times = [SYNTH_COMMON_COHORTS[s] for s in common_states]),
+                           treat = (treated_regions = common_regions,
+                                    treatment_times = [SYNTH_COMMON_COHORTS[s] for s in common_regions]),
                            covariates = [:x1, :x2]),
     )
 end
 
 # ── Case grid ─────────────────────────────────────────────────────────────────────────
 
-const SNAPSHOT_AGGS = ["cohort", "simple", "state", "sgt", "time", "calendar"]
+const SNAPSHOT_AGGS = ["cohort", "simple", "region", "sgt", "time", "calendar"]
 const SNAPSHOT_WEIGHTINGS = ["both", "att", "diff", "none"]
 const SNAPSHOT_POLICY_AGGS = ["policy", "policy_gt", "policy_cohort", "policy_calendar", "policy_time"]
-# Policies of the synthetic staggered panel's treated states s01..s05, in that order
+# Policies of the synthetic staggered panel's treated regions s01..s05, in that order
 const SNAPSHOT_POLICIES = ["A", "A", "B", "B", "A"]
 
 """
@@ -196,7 +196,7 @@ function snapshot_cases()
         push!(cases, (id = id, file = "policies", dataset = "synth_stag", covariates = covs, kwargs = kwargs))
     end
 
-    # truejack: the refit jackknife path, only used for ccc ∉ ("int", "state")
+    # truejack: the refit jackknife path, only used for ccc ∉ ("int", "region")
     for agg in SNAPSHOT_AGGS, upc in [false, true]
         id = join(["synth_stag", "cov", "ccc=hom", "agg=$agg", "w=both", "upc=$upc", "truejack"], "|")
         kwargs = (ccc = "hom", agg = agg, weighting = "both", use_pre_controls = upc, truejack = true)
@@ -209,7 +209,7 @@ function snapshot_cases()
         kwargs = (ccc = ccc, agg = agg, edgecase = true)
         push!(cases, (id = id, file = "extras", dataset = "ec_stag", covariates = true, kwargs = kwargs))
     end
-    for ccc in ["int", "hom"], dataset in ["ec_common_1t", "ec_common_2t"], agg in [dataset == "ec_common_1t" ? "cohort" : "state", "sgt"]
+    for ccc in ["int", "hom"], dataset in ["ec_common_1t", "ec_common_2t"], agg in [dataset == "ec_common_1t" ? "cohort" : "region", "sgt"]
         id = join([dataset, "cov", "ccc=$ccc", "agg=$agg", "w=both", "upc=false", "edgecase"], "|")
         kwargs = (ccc = ccc, agg = agg, edgecase = true)
         push!(cases, (id = id, file = "extras", dataset = dataset, covariates = true, kwargs = kwargs))
@@ -217,26 +217,26 @@ function snapshot_cases()
     return cases
 end
 
-# Datasets used only by the "extras" edgecase cases: merit states 88 and 71 (and 34) with
+# Datasets used only by the "extras" edgecase cases: merit regions 88 and 71 (and 34) with
 # one control, as in test_edgecase.jl, but taken from the full merit file directly.
 function edgecase_datasets()
-    full = CSV.read(joinpath(@__DIR__, "data", "merit.csv"), DataFrame)
-    full.state = string.(full.state)
-    sel = (full.state .== "95") .& (full.year .== 2000)
+    full = rename!(CSV.read(joinpath(@__DIR__, "data", "merit.csv"), DataFrame), :state => :region)
+    full.region = string.(full.region)
+    sel = (full.region .== "95") .& (full.year .== 2000)
     full[sel, :asian] .= 1
     full[sel, :male] .= 1
     full[sel, :black] .= 1
     control = "11"
     covs = [:male, :asian, :black]
     return Dict(
-        "ec_stag" => (data = filter(r -> r.state ∈ ["88", "71", control], full), outcome = "coll",
-                      treat = (treated_states = ["88", "71"], treatment_times = [2000, 1991]),
+        "ec_stag" => (data = filter(r -> r.region ∈ ["88", "71", control], full), outcome = "coll",
+                      treat = (treated_regions = ["88", "71"], treatment_times = [2000, 1991]),
                       covariates = covs),
-        "ec_common_1t" => (data = filter(r -> r.state ∈ ["71", control], full), outcome = "coll",
-                           treat = (treated_states = ["71"], treatment_times = [1991]),
+        "ec_common_1t" => (data = filter(r -> r.region ∈ ["71", control], full), outcome = "coll",
+                           treat = (treated_regions = ["71"], treatment_times = [1991]),
                            covariates = covs),
-        "ec_common_2t" => (data = filter(r -> r.state ∈ ["71", "34", control], full), outcome = "coll",
-                           treat = (treated_states = ["71", "34"], treatment_times = [1991, 1991]),
+        "ec_common_2t" => (data = filter(r -> r.region ∈ ["71", "34", control], full), outcome = "coll",
+                           treat = (treated_regions = ["71", "34"], treatment_times = [1991, 1991]),
                            covariates = covs),
     )
 end
@@ -256,7 +256,7 @@ function run_snapshot_case(case, datasets)
     covariates = case.covariates ? ds.covariates : nothing
     try
         return Base.CoreLogging.with_logger(Base.CoreLogging.NullLogger()) do
-            didint_table(ds.outcome, "state", "year", ds.data;
+            didint_table(ds.outcome, "region", "year", ds.data;
                           ds.treat..., covariates = covariates, seed = SNAPSHOT_SEED,
                           nperm = SNAPSHOT_NPERM, case.kwargs...)
         end

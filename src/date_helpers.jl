@@ -84,12 +84,12 @@ end
 ###########################################################################################
 
 function perform_date_matching(data_copy, all_times, freq, freq_multiplier, start_date, end_date,
-                               treatment_times, treated_states; drop_already_treated = false)
+                               treatment_times, treated_regions; drop_already_treated = false)
 
     # Build the period grid (of the given `freq`, or of the longest gap between dates in the data)
     # and match the dates of the observations and the treatment times to it.
-    # A state whose treatment time is not within the sample is not a treated state of the
-    # analysis and is removed from `treated_states`, with a warning:
+    # A region whose treatment time is not within the sample is not a treated region of the
+    # analysis and is removed from `treated_regions`, with a warning:
     #   - treated at or before the first date: it is treated throughout, so it has no
     #     pre-treatment period and is not a valid control either. With `drop_already_treated`
     #     its observations are removed from the data.
@@ -113,18 +113,18 @@ function perform_date_matching(data_copy, all_times, freq, freq_multiplier, star
     # Treatment times outside the sample
     already_treated = treatment_times .<= start_date
     treated_later = treatment_times .> end_date
-    if !isnothing(treated_states)
+    if !isnothing(treated_regions)
         if any(already_treated)
-            states = join(treated_states[already_treated], ", ")
+            regions = join(treated_regions[already_treated], ", ")
             if drop_already_treated
-                @warn "The following states are treated at or before the first date of the data used ($start_date), so they have no pre-treatment period and cannot serve as controls. Their observations are dropped: $states"
-                data_copy = data_copy[.!in.(data_copy.state_71X9yTx, Ref(treated_states[already_treated])), :]
+                @warn "The following regions are treated at or before the first date of the data used ($start_date), so they have no pre-treatment period and cannot serve as controls. Their observations are dropped: $regions"
+                data_copy = data_copy[.!in.(data_copy.region_71X9yTx, Ref(treated_regions[already_treated])), :]
             else
-                @warn "The following states are treated at or before the first date of the data used ($start_date) and are not counted as treated states: $states"
+                @warn "The following regions are treated at or before the first date of the data used ($start_date) and are not counted as treated regions: $regions"
             end
         end
         if any(treated_later)
-            @warn "The following states are treated after the last date of the data used ($end_date), so they are untreated throughout and are used as controls: $(join(treated_states[treated_later], ", "))"
+            @warn "The following regions are treated after the last date of the data used ($end_date), so they are untreated throughout and are used as controls: $(join(treated_regions[treated_later], ", "))"
         end
     end
     in_sample = .!already_treated .& .!treated_later
@@ -132,11 +132,11 @@ function perform_date_matching(data_copy, all_times, freq, freq_multiplier, star
     # Match each distinct date once, then every observation through the lookup
     matched_date = Dict(t => match_date(t, match_to_these_dates, treatment_times[in_sample]) for t in unique(data_copy.time_71X9yTx))
     data_copy.time_71X9yTx = [matched_date[t] for t in data_copy.time_71X9yTx]
-    treated_states = isnothing(treated_states) ? nothing : treated_states[in_sample]
+    treated_regions = isnothing(treated_regions) ? nothing : treated_regions[in_sample]
     treatment_times = [match_treatment_time(t, match_to_these_dates) for t in treatment_times[in_sample]]
     time_to_index = Dict(time => idx for (idx, time) in enumerate(match_to_these_dates))
     
-    return data_copy, treatment_times, treated_states, match_to_these_dates, time_to_index, period
+    return data_copy, treatment_times, treated_regions, match_to_these_dates, time_to_index, period
 end
 
 function parse_freq(period_str::AbstractString)

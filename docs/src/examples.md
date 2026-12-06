@@ -4,7 +4,9 @@ The examples below use the `merit.csv` dataset included in the package's test su
 (`test/data/merit.csv`). It contains individual-level survey data on college attendance
 (`coll`), state identifiers (`state`), survey year (`year`), and demographic covariates
 (`male`, `asian`, `black`). The dataset covers U.S. states over the period 1989–2000 and
-is used to study the effect of merit scholarships on college attendance.
+is used to study the effect of merit scholarships on college attendance. Each state is a
+region in the terminology of **DiDInt.jl**, so the `state` column is passed as the `region`
+argument.
 
 ```@example didint
 using DiDInt, CSV, DataFrames
@@ -17,23 +19,23 @@ first(merit, 5)
 
 ## Staggered Adoption
 
-This example illustrates a staggered adoption setting in which ten states adopted
+This example illustrates a staggered adoption setting in which ten regions adopted
 merit-aid programmes at different points between 1991 and 2000.
 
 ### Running `didint()`
 
 ```@example didint
-# Note that treated_states & state column in the merit data could alternatively
+# Note that treated_regions & the state column in the merit data could alternatively
 # be string vectors, here they just happen to be numeric codes instead of state names
-treated_states = [34, 57, 58, 59, 61, 64, 71, 72, 85, 88];
+treated_regions = [34, 57, 58, 59, 61, 64, 71, 72, 85, 88];
 treated_times  = [2000, 1998, 1993, 1997, 1999, 1996, 1991, 1998, 1997, 2000];
 
 result = didint(
     "coll", "state", "year", merit;
     treatment_times = treated_times,
-    treated_states  = treated_states,
+    treated_regions = treated_regions,
     seed       = 1234,
-    ccc        = "state",
+    ccc        = "region",
     covariates = [:male, :asian, :black],
     agg        = "cohort",
     nperm      = 399
@@ -42,7 +44,7 @@ result = didint(
 
 `didint()` returns a `DiDIntResult`. Displaying it, as above, prints a summary of the
 specification, the aggregate ATT, and the sub-aggregate ATTs (here, one per treatment
-time). Jackknife standard errors are `missing` for cohorts with a single treated state
+time). Jackknife standard errors are `missing` for cohorts with a single treated region
 (see the [Jackknife](@ref) section).
 
 ### Working with the results
@@ -60,7 +62,7 @@ The sub-aggregate ATTs, with the weight of each in the aggregate ATT:
 result.sub
 ```
 
-The ATT for each treated state in each period from its treatment time on, which is what
+The ATT for each treated region in each period from its treatment time on, which is what
 every other estimate is computed from:
 
 ```@example didint
@@ -87,7 +89,7 @@ names(DataFrame(result))
 
 ### Other aggregations
 
-The `agg` argument controls how the ATTs for each treated state and period are grouped
+The `agg` argument controls how the ATTs for each treated region and period are grouped
 into sub-aggregate ATTs (see the [Aggregation](@ref) section). For example, `agg = "time"`
 groups them by the number of periods since treatment:
 
@@ -95,9 +97,9 @@ groups them by the number of periods since treatment:
 result_time = didint(
     "coll", "state", "year", merit;
     treatment_times = treated_times,
-    treated_states  = treated_states,
+    treated_regions = treated_regions,
     seed       = 1234,
-    ccc        = "state",
+    ccc        = "region",
     covariates = [:male, :asian, :black],
     agg        = "time",
     nperm      = 399
@@ -115,7 +117,7 @@ returns them as a `DiDIntPlot`. One call prepares the data for every kind of plo
 plot_data = didint_plot(
     "coll", "state", "year", merit;
     treatment_times = treated_times,
-    treated_states  = treated_states,
+    treated_regions = treated_regions,
     covariates = ["asian", "black", "male"]
 )
 ```
@@ -128,7 +130,7 @@ each kind of plot are in the table of the same name. The `plot_type` argument of
 
 #### Conditional parallel trends data
 
-The `conditional` table has the mean outcome of each state and period, residualised by
+The `conditional` table has the mean outcome of each region and period, residualised by
 the covariates as each `ccc` option other than `"int"` specifies (`lambda`), and the number
 of observations behind it (`n`). `"none"` is the option without covariates.
 
@@ -136,15 +138,15 @@ of observations behind it (`n`). `"none"` is the option without covariates.
 plot_data.conditional[1:4, :]
 ```
 
-How the series of a treated state changes over time relative to the series of its
+How the series of a treated region changes over time relative to the series of its
 controls is exactly the comparison that `didint()` bases its estimates on under these
 options. The *level* of a series rests on a convention (the adjusted means are evaluated
 at covariates equal to zero), but another choice of covariate values would shift the
 series together and leave their parallelism unaffected.
 
-The `conditional2` table has those changes themselves: for each treated state
-(`treated_state`), the change in `lambda` of that state and of each of its control states
-(`state`) since the period before its treatment (`base_period`).
+The `conditional2` table has those changes themselves: for each treated region
+(`treated_region`), the change in `lambda` of that region and of each of its control regions
+(`region`) since the period before its treatment (`base_period`).
 
 ```@example didint
 plot_data.conditional2[1:4, :]
@@ -154,30 +156,30 @@ plot_data.conditional2[1:4, :]
 
 Under `ccc = "int"` another choice of covariate values would change each point of a
 series by its own amount, so the levels cannot be compared. The `integrated` table
-therefore has, for each treated state (`treated_state_covars`), the change in the
-predicted outcome since the previous period (`delta`) of that state and of each of its
-control states (`state`), with every state evaluated at the covariate means of
-`treated_state_covars`. `treat_period` is the period in which that treated state is first
-treated, and `n` the number of observations of `state` in the two periods.
+therefore has, for each treated region (`treated_region_covars`), the change in the
+predicted outcome since the previous period (`delta`) of that region and of each of its
+control regions (`region`), with every region evaluated at the covariate means of
+`treated_region_covars`. `treat_period` is the period in which that treated region is first
+treated, and `n` the number of observations of `region` in the two periods.
 
 ```@example didint
 plot_data.integrated[1:4, :]
 ```
 
 The `integrated2` table has the same changes measured from the period before the treated
-state's treatment (`base_period`). In both tables the control states are the never-treated
-states; `notyet = true` adds the states of later cohorts while they are not yet treated.
+region's treatment (`base_period`). In both tables the control regions are the never-treated
+regions; `notyet = true` adds the regions of later cohorts while they are not yet treated.
 
 #### Event study data
 
-The `event` table has the treated-state means by period relative to treatment, with
+The `event` table has the treated-region means by period relative to treatment, with
 standard errors and confidence interval bounds.
 
 ```@example didint
 plot_data.event[1:4, :]
 ```
 
-The `ccc` column indicates which model was used (`"hom"`, `"time"`, `"state"`, `"add"`,
+The `ccc` column indicates which model was used (`"hom"`, `"time"`, `"region"`, `"add"`,
 `"int"`, or `"none"` for no covariates), and `time_since_treatment = 0` marks the
 treatment period; negative values are pre-treatment and positive values are
 post-treatment.
@@ -186,9 +188,9 @@ post-treatment.
 
 ## Separate ATTs by Policy
 
-When treated states adopt different policies, the policy aggregation options report an
+When treated regions adopt different policies, the policy aggregation options report an
 ATT for each policy. The merit data does not record different types of merit-aid
-programmes, so purely for illustration the ten treated states are split here into two
+programmes, so purely for illustration the ten treated regions are split here into two
 made-up policy types, `"A"` and `"B"`, using the `treated_policies` argument (the `pvar`
 argument can be used instead when the policy is stored in a column of the data).
 
@@ -198,10 +200,10 @@ treated_policies = ["A", "A", "B", "A", "B", "A", "B", "B", "A", "B"];
 result_policy = didint(
     "coll", "state", "year", merit;
     treatment_times  = treated_times,
-    treated_states   = treated_states,
+    treated_regions   = treated_regions,
     treated_policies = treated_policies,
     seed       = 1234,
-    ccc        = "state",
+    ccc        = "region",
     covariates = [:male, :asian, :black],
     agg        = "policy",
     policy_aggregation = true,
@@ -218,9 +220,9 @@ weighting of policies in the pooled ATT.
 
 `agg = "cohort"` reports one ATT per treatment time and ignores the policies, whereas
 `agg = "policy_cohort"` reports one ATT per treatment time *within each policy*. With the
-made-up policies above, the two treated states of the 1998 cohort have different policies,
-as do the two treated states of the 2000 cohort; the two states of the 1997 cohort both
-have policy `"A"`, and every other cohort consists of a single state.
+made-up policies above, the two treated regions of the 1998 cohort have different policies,
+as do the two treated regions of the 2000 cohort; the two regions of the 1997 cohort both
+have policy `"A"`, and every other cohort consists of a single region.
 
 Under `agg = "cohort"` there are seven cohort ATTs, whether or not policies are given:
 
@@ -228,10 +230,10 @@ Under `agg = "cohort"` there are seven cohort ATTs, whether or not policies are 
 result_cohort = didint(
     "coll", "state", "year", merit;
     treatment_times  = treated_times,
-    treated_states   = treated_states,
+    treated_regions   = treated_regions,
     treated_policies = treated_policies,
     seed       = 1234,
-    ccc        = "state",
+    ccc        = "region",
     covariates = [:male, :asian, :black],
     agg        = "cohort",
     nperm      = 399
@@ -246,10 +248,10 @@ Under `agg = "policy_cohort"` the cohorts are formed within each policy:
 result_policy_cohort = didint(
     "coll", "state", "year", merit;
     treatment_times  = treated_times,
-    treated_states   = treated_states,
+    treated_regions   = treated_regions,
     treated_policies = treated_policies,
     seed       = 1234,
-    ccc        = "state",
+    ccc        = "region",
     covariates = [:male, :asian, :black],
     agg        = "policy_cohort",
     nperm      = 399
@@ -259,14 +261,14 @@ result_policy_cohort = didint(
 Comparing the two sets of results:
 
 - The 1998 and 2000 cohorts, which contain both policies, are each split in two: one ATT
-  for the state with policy `"A"` and one for the state with policy `"B"`. Each of these
-  is now based on a single treated state, so it has no jackknife standard error. The
+  for the region with policy `"A"` and one for the region with policy `"B"`. Each of these
+  is now based on a single treated region, so it has no jackknife standard error. The
   split can matter: the 2000 cohort has an ATT of about -0.025 as a whole, which is made
   up of about -0.046 under policy `"A"` and 0.070 under policy `"B"`.
 - The cohorts that contain a single policy (1991, 1993, 1996, 1997 and 1999) appear once,
   under that policy, with the same ATT and standard errors as under `agg = "cohort"`.
   Their randomization inference p-values differ slightly, because for the policy
-  aggregation options a state's policy is reassigned together with its treatment time.
+  aggregation options a region's policy is reassigned together with its treatment time.
 - The `weight` column now gives the weight of each cohort ATT *within its policy*, and the
   ATT of each policy (the first table of the output) is the weighted mean of the cohort
   ATTs of that policy. There is no single aggregate ATT; setting
@@ -282,14 +284,14 @@ aggregate ATT does not depend on the `agg` option (see the
 with every (non-policy) `agg` option and the default weighting:
 
 ```@example didint
-aggs = ["cohort", "simple", "state", "sgt", "time", "calendar"]
+aggs = ["cohort", "simple", "region", "sgt", "time", "calendar"]
 
 results = [didint(
     "coll", "state", "year", merit;
     treatment_times = treated_times,
-    treated_states  = treated_states,
+    treated_regions = treated_regions,
     seed       = 1234,
-    ccc        = "state",
+    ccc        = "region",
     covariates = [:male, :asian, :black],
     agg        = agg,
     nperm      = 399
@@ -310,30 +312,30 @@ DataFrame(
 
 The aggregate ATT (`agg_att`) is identical in every row. Its HC standard error and p-value
 (`se`, `pval`) differ, as they are computed from the spread of the sub-aggregate ATTs of
-each option. The jackknife standard error and p-value do not differ: each removal of a state
+each option. The jackknife standard error and p-value do not differ: each removal of a region
 recomputes the same aggregate ATT, whatever the grouping. Neither does the randomization
-inference p-value, except under `"state"` and `"sgt"`, whose randomization inference draws
-an additional stand-in state for each treated state (see the
+inference p-value, except under `"region"` and `"sgt"`, whose randomization inference draws
+an additional stand-in region for each treated region (see the
 [Randomization Inference](@ref) section).
 
 ---
 
 ## Common Adoption
 
-When every treated state is treated at the same time, `didint()` is used in exactly the
-same way, and every aggregation option is available. This example keeps the two states
-that adopted merit-aid programmes in 1998 along with the never-treated states. A single
-treatment time applies to every treated state.
+When every treated region is treated at the same time, `didint()` is used in exactly the
+same way, and every aggregation option is available. This example keeps the two regions
+that adopted merit-aid programmes in 1998 along with the never-treated regions. A single
+treatment time applies to every treated region.
 
 ```@example didint
 merit_common = filter(
-    row -> row.state ∈ [57, 72] || !(row.state ∈ treated_states),
+    row -> row.state ∈ [57, 72] || !(row.state ∈ treated_regions),
     merit
 );
 
 result_common = didint(
     "coll", "state", "year", merit_common;
-    treated_states  = [57, 72],
+    treated_regions = [57, 72],
     treatment_times = 1998,
     seed       = 1234,
     ccc        = "hom",
@@ -346,14 +348,14 @@ result_common = didint(
 ### Trying a different CCC assumption
 
 The `ccc` argument controls the assumption made about how covariate effects vary across
-states and time. Swapping `ccc = "hom"` for any of `"time"`, `"state"`, `"add"`, or
-`"int"` changes whether covariate effects are allowed to vary by time, by state,
+regions and time. Swapping `ccc = "hom"` for any of `"time"`, `"region"`, `"add"`, or
+`"int"` changes whether covariate effects are allowed to vary by time, by region,
 additively by both, or interactively by both, respectively. For example:
 
 ```@example didint
 result_common_int = didint(
     "coll", "state", "year", merit_common;
-    treated_states  = [57, 72],
+    treated_regions = [57, 72],
     treatment_times = 1998,
     seed       = 1234,
     ccc        = "int",
@@ -367,11 +369,11 @@ result_common_int.sub
 
 ---
 
-## A Single Control State
+## A Single Control Region
 
-This example compares a single treated state (state `71`, treated in 1991) against a
-single untreated control state (state `73`). With `agg = "sgt"`, an ATT is reported for
-state `71` in each period from 1991 onwards. With only one control state, the usual
+This example compares a single treated region (region `71`, treated in 1991) against a
+single untreated control region (region `73`). With `agg = "sgt"`, an ATT is reported for
+region `71` in each period from 1991 onwards. With only one control region, the usual
 standard error of each of these ATTs cannot be computed; setting `edgecase = true`
 recovers it from the first-stage estimates instead.
 
@@ -380,7 +382,7 @@ merit_pair = filter(row -> row.state ∈ [71, 73], merit);
 
 result_pair = didint(
     "coll", "state", "year", merit_pair;
-    treated_states  = [71],
+    treated_regions = [71],
     treatment_times = [1991],
     seed       = 1234,
     ccc        = "hom",
@@ -389,11 +391,11 @@ result_pair = didint(
     edgecase   = true
 );
 
-select(result_pair.sub, :state, :t, :att, :se)
+select(result_pair.sub, :region, :t, :att, :se)
 ```
 
 No p-value accompanies these standard errors, as the regression behind each ATT has no
-residual degrees of freedom. With one treated state and one control state there is also nothing for the jackknife to
+residual degrees of freedom. With one treated region and one control region there is also nothing for the jackknife to
 compute and only one alternative treatment assignment for the randomization inference, so
 `didint()` issues warnings to that effect. For more information on these standard errors,
 including a caveat for panel data, see the section

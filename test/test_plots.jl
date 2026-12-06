@@ -1,6 +1,6 @@
 # Tests of DiDIntPlot, the object that didint_plot() returns: its tables of plot data, what each
 # kind of plot shows (the layouts of src/plots.jl) and that Makie draws them.
-# The panel is INTEGRATION_PANEL (see test_integration.jl): 12 states observed 2001-2008 (periods 0
+# The panel is INTEGRATION_PANEL (see test_integration.jl): 12 regions observed 2001-2008 (periods 0
 # to 7), with s01, s02 treated in 2004, s03, s04 in 2006 and s05 in 2007; s06 to s12 are never treated.
 
 using Dates
@@ -9,18 +9,18 @@ using Statistics
 import CairoMakie
 
 plot_object(; kwargs...) = quiet_call() do
-    DiDInt.didint_plot("y", "state", "year", INTEGRATION_PANEL; treated_states = INTEGRATION_TREATED, treatment_times = INPUT_TIMES,
+    DiDInt.didint_plot("y", "region", "year", INTEGRATION_PANEL; treated_regions = INTEGRATION_TREATED, treatment_times = INPUT_TIMES,
                        covariates = INTEGRATION_COVARIATES, kwargs...)
 end
-const PLOT_NEVER_TREATED = setdiff(sort(unique(INTEGRATION_PANEL.state)), INTEGRATION_TREATED)
+const PLOT_NEVER_TREATED = setdiff(sort(unique(INTEGRATION_PANEL.region)), INTEGRATION_TREATED)
 const PLOT_TREATMENT_PERIODS = INPUT_TIMES .- 2001
 const PLOT_TREATMENT_PERIOD = Dict(zip(INTEGRATION_TREATED, PLOT_TREATMENT_PERIODS))
-# Titles of the panels of the treated states
-const PLOT_STATE_TITLES = [string(s, " (treated ", g, ")") for (s, g) in zip(INTEGRATION_TREATED, INPUT_TIMES)]
+# Titles of the panels of the treated regions
+const PLOT_REGION_TITLES = [string(s, " (treated ", g, ")") for (s, g) in zip(INTEGRATION_TREATED, INPUT_TIMES)]
 const PLOT_TYPES = ["event", "conditional", "conditional2", "integrated", "integrated2"]
 
-# The control states of the treated state s in a period: the never-treated states and, with
-# notyet, the states of later cohorts that are not yet treated, as in didint()
+# The control regions of the treated region s in a period: the never-treated regions and, with
+# notyet, the regions of later cohorts that are not yet treated, as in didint()
 function plot_controls(s, period, notyet)
     notyet || return PLOT_NEVER_TREATED
     later = [j for j in INTEGRATION_TREATED if PLOT_TREATMENT_PERIOD[j] > max(period, PLOT_TREATMENT_PERIOD[s])]
@@ -35,13 +35,13 @@ function panel_series(layout, panel; group = nothing, role = nothing)
     return layout.series[keep, :]
 end
 
-# The lambdas and numbers of observations of one ccc option in the conditional table, by (state, period)
+# The lambdas and numbers of observations of one ccc option in the conditional table, by (region, period)
 function conditional_values(plot, ccc)
     rows = plot.conditional[plot.conditional.ccc .== ccc, :]
-    return Dict(zip(zip(rows.state, rows.period), rows.lambda)), Dict(zip(zip(rows.state, rows.period), rows.n))
+    return Dict(zip(zip(rows.region, rows.period), rows.lambda)), Dict(zip(zip(rows.region, rows.period), rows.n))
 end
 
-# In a layout of changes since the pre-treatment period, the treated state's change minus the
+# In a layout of changes since the pre-treatment period, the treated region's change minus the
 # average change of its controls is ATT(s,t) of didint() in every treated period, and both are
 # zero in the pre-treatment period
 function test_gaps_are_atts(layout, sgt)
@@ -52,7 +52,7 @@ function test_gaps_are_atts(layout, sgt)
         base = PLOT_TREATMENT_PERIOD[s] - 1
         @test only(own.y[own.x .== base]) == 0 && only(average.y[average.x .== base]) == 0
         gap(period) = only(own.y[own.x .== period]) - only(average.y[average.x .== period])
-        estimates = sgt[sgt.state .== s, :]
+        estimates = sgt[sgt.region .== s, :]
         @test nrow(estimates) == 8 - PLOT_TREATMENT_PERIOD[s]
         @test all(isapprox(gap(year(row.t) - 2001), row.att_sgt; atol = 1e-8) for row in eachrow(estimates))
     end
@@ -62,12 +62,12 @@ end
     x = plot_object()
     @test x isa DiDIntPlot
     @test DiDInt.available_plot_types(x) == PLOT_TYPES && x.specs.plot_types == PLOT_TYPES
-    @test names(x.conditional) == ["state", "time", "period", "ccc", "lambda", "n"]
-    @test names(x.conditional2) == ["state", "time", "period", "ccc", "delta", "n", "treated_state", "base_period", "treat_period"]
-    @test names(x.integrated) == ["state", "time", "period", "delta", "n", "treated_state_covars", "treat_period"]
-    @test names(x.integrated2) == ["state", "time", "period", "delta", "n", "treated_state_covars", "base_period", "treat_period"]
+    @test names(x.conditional) == ["region", "time", "period", "ccc", "lambda", "n"]
+    @test names(x.conditional2) == ["region", "time", "period", "ccc", "delta", "n", "treated_region", "base_period", "treat_period"]
+    @test names(x.integrated) == ["region", "time", "period", "delta", "n", "treated_region_covars", "treat_period"]
+    @test names(x.integrated2) == ["region", "time", "period", "delta", "n", "treated_region_covars", "base_period", "treat_period"]
     @test names(x.event) == ["ccc", "time_since_treatment", "y", "se", "ci_lower", "ci_upper", "ngroup"]
-    @test names(x.event_lambdas) == ["ccc", "state", "time_since_treatment", "lambda", "n"]
+    @test names(x.event_lambdas) == ["ccc", "region", "time_since_treatment", "lambda", "n"]
     # no table has missing values, except the event study where an interval cannot be computed
     @test all(!any(ismissing, column) for table in (x.conditional, x.conditional2, x.integrated, x.integrated2) for column in eachcol(table))
     # dates and period numbers go together
@@ -76,10 +76,10 @@ end
     # The specification that the plots use
     specs = x.specs
     @test specs.outcome == "y" && !specs.notyet && specs.covariates == INTEGRATION_COVARIATES
-    @test specs.treated_states == INTEGRATION_TREATED && specs.treatment_periods == PLOT_TREATMENT_PERIODS
+    @test specs.treated_regions == INTEGRATION_TREATED && specs.treatment_periods == PLOT_TREATMENT_PERIODS
     @test specs.treatment_times == string.(INPUT_TIMES) && isempty(specs.always_treated)
     @test specs.period == "1 year" && specs.start_date == "2001" && specs.end_date == "2008"
-    @test specs.period_labels == string.(2001:2008) && sort(specs.ccc) == ["add", "hom", "int", "none", "state", "time"]
+    @test specs.period_labels == string.(2001:2008) && sort(specs.ccc) == ["add", "hom", "int", "none", "region", "time"]
     @test plot_object(notyet = true).specs.notyet
 
     # plot_type selects the kinds of plot data: only their tables are filled, with the same data
@@ -89,7 +89,7 @@ end
     @test all(nrow(table) == 0 for table in (some.conditional, some.conditional2, some.integrated))
     one = plot_object(plot_type = "conditional2")
     @test DiDInt.available_plot_types(one) == ["conditional2"] && isequal(one.conditional2, x.conditional2)
-    @test sort(one.specs.ccc) == ["add", "hom", "none", "state", "time"]
+    @test sort(one.specs.ccc) == ["add", "hom", "none", "region", "time"]
     @test isequal(plot_object(plot_type = "integrated").integrated, x.integrated)
     @test isequal(plot_object(plot_type = "conditional").conditional, x.conditional)
 
@@ -102,24 +102,24 @@ end
     @test_throws r"not a valid 'plot_type'" plot_object(plot_type = "histogram")
     @test_throws r"not a valid 'ccc' option" plot_object(ccc = "homm")
 
-    # Without the treated states: only the conditional data, with a warning under "all"; an
+    # Without the treated regions: only the conditional data, with a warning under "all"; an
     # error if another kind is asked for by name
-    without_treated(; kwargs...) = DiDInt.didint_plot("y", "state", "year", INTEGRATION_PANEL; treatment_times = INPUT_TIMES,
+    without_treated(; kwargs...) = DiDInt.didint_plot("y", "region", "year", INTEGRATION_PANEL; treatment_times = INPUT_TIMES,
                                                       covariates = INTEGRATION_COVARIATES, ccc = ["hom", "none"], kwargs...)
     @test_logs (:warn, r"Only the conditional parallel trends data are prepared") without_treated()
     unknown = @test_logs without_treated(plot_type = "conditional")
     @test DiDInt.available_plot_types(unknown) == ["conditional"]
-    @test isempty(unknown.specs.treated_states) && unknown.specs.treatment_periods == [3, 5, 6]
+    @test isempty(unknown.specs.treated_regions) && unknown.specs.treatment_periods == [3, 5, 6]
     @test unknown.specs.treatment_times == ["2004", "2006", "2007"]
-    @test_throws r"need the treated states" without_treated(plot_type = ["conditional", "event"])
-    @test_throws r"need the treated states" without_treated(plot_type = "integrated", ccc = "int")
+    @test_throws r"need the treated regions" without_treated(plot_type = ["conditional", "event"])
+    @test_throws r"need the treated regions" without_treated(plot_type = "integrated", ccc = "int")
 
-    # A state treated at or before the first date is remembered as such
+    # A region treated at or before the first date is remembered as such
     early = quiet_call() do
-        DiDInt.didint_plot("y", "state", "year", INTEGRATION_PANEL; treated_states = vcat(INTEGRATION_TREATED, "s06"),
+        DiDInt.didint_plot("y", "region", "year", INTEGRATION_PANEL; treated_regions = vcat(INTEGRATION_TREATED, "s06"),
                            treatment_times = vcat(INPUT_TIMES, 2001), ccc = "none")
     end
-    @test early.specs.treated_states == INTEGRATION_TREATED && early.specs.always_treated == ["s06"]
+    @test early.specs.treated_regions == INTEGRATION_TREATED && early.specs.always_treated == ["s06"]
 
     # Dates are strings in every table and in the specifications, as the Stata and R wrappers need
     @test !any(eltype(column) <: DiDInt.Dates.TimeType for field in DiDInt.PLOT_TYPES for column in eachcol(getfield(x, Symbol(field))))
@@ -128,7 +128,7 @@ end
 
     # Display
     text = sprint(show, MIME("text/plain"), x)
-    @test occursin("DID-INT plot data", text) && occursin("s01 (2004)", text) && occursin("never-treated states", text)
+    @test occursin("DID-INT plot data", text) && occursin("s01 (2004)", text) && occursin("never-treated regions", text)
     @test all(occursin("  " * rpad(type, 12) * "   " * string(nrow(DiDInt.plot_table(x, type))) * " rows", text) for type in PLOT_TYPES)
     @test all(length(line) <= 110 for line in split(text, "\n"))
     @test DiDInt.wrapped_list(["aa", "bb", "cc"], 2; width = 6) == "aa, bb,\n  cc"
@@ -137,90 +137,90 @@ end
 end
 
 @testset "Tables of changes: conditional2, integrated and integrated2" begin
-    predicted(state, yr, x) = (fit = cell_ols(INTEGRATION_PANEL, state, yr).beta; fit[1] + dot(fit[2:end], x))
-    cell_n(state, period) = nrow(cell_rows(INTEGRATION_PANEL, state, 2001 + period))
+    predicted(region, yr, x) = (fit = cell_ols(INTEGRATION_PANEL, region, yr).beta; fit[1] + dot(fit[2:end], x))
+    cell_n(region, period) = nrow(cell_rows(INTEGRATION_PANEL, region, 2001 + period))
 
     for notyet in [false, true]
         x = plot_object(notyet = notyet)
 
-        # conditional2: the change in lambda since the pre-treatment period of the treated state,
-        # for that state and its control states, in every other period
-        for option in ["none", "hom", "time", "state", "add"]
+        # conditional2: the change in lambda since the pre-treatment period of the treated region,
+        # for that region and its control regions, in every other period
+        for option in ["none", "hom", "time", "region", "add"]
             lambda, n = conditional_values(x, option)
             rows = x.conditional2[x.conditional2.ccc .== option, :]
-            @test all(row.delta == lambda[(row.state, row.period)] - lambda[(row.state, row.base_period)] for row in eachrow(rows))
-            @test all(row.n == n[(row.state, row.period)] + n[(row.state, row.base_period)] for row in eachrow(rows))
+            @test all(row.delta == lambda[(row.region, row.period)] - lambda[(row.region, row.base_period)] for row in eachrow(rows))
+            @test all(row.n == n[(row.region, row.period)] + n[(row.region, row.base_period)] for row in eachrow(rows))
             expected = [(s, j, period) for s in INTEGRATION_TREATED for period in 0:7 if period != PLOT_TREATMENT_PERIOD[s] - 1
                         for j in vcat(s, plot_controls(s, period, notyet))]
-            @test collect(zip(rows.treated_state, rows.state, rows.period)) == expected
+            @test collect(zip(rows.treated_region, rows.region, rows.period)) == expected
         end
         @test all(x.conditional2.base_period .== x.conditional2.treat_period .- 1)
-        @test all(row.treat_period == PLOT_TREATMENT_PERIOD[row.treated_state] for row in eachrow(x.conditional2))
+        @test all(row.treat_period == PLOT_TREATMENT_PERIOD[row.treated_region] for row in eachrow(x.conditional2))
 
         # integrated: the change in the predicted outcome since the previous period, at the
-        # covariate means of the treated state; integrated2: the same since the pre-treatment period
+        # covariate means of the treated region; integrated2: the same since the pre-treatment period
         for (table, has_base) in [(x.integrated, false), (x.integrated2, true)]
             for row in eachrow(table)
                 reference = has_base ? row.base_period : row.period - 1
-                covariate_means = cell_xbar(INTEGRATION_PANEL, row.treated_state_covars, 2001 + row.period)
-                @test row.delta ≈ predicted(row.state, 2001 + row.period, covariate_means) -
-                                  predicted(row.state, 2001 + reference, covariate_means) atol = 1e-8
-                @test row.n == cell_n(row.state, row.period) + cell_n(row.state, reference)
-                @test row.treat_period == PLOT_TREATMENT_PERIOD[row.treated_state_covars]
+                covariate_means = cell_xbar(INTEGRATION_PANEL, row.treated_region_covars, 2001 + row.period)
+                @test row.delta ≈ predicted(row.region, 2001 + row.period, covariate_means) -
+                                  predicted(row.region, 2001 + reference, covariate_means) atol = 1e-8
+                @test row.n == cell_n(row.region, row.period) + cell_n(row.region, reference)
+                @test row.treat_period == PLOT_TREATMENT_PERIOD[row.treated_region_covars]
             end
             periods(s) = has_base ? [period for period in 0:7 if period != PLOT_TREATMENT_PERIOD[s] - 1] : 1:7
             expected = [(s, j, period) for s in INTEGRATION_TREATED for period in periods(s) for j in vcat(s, plot_controls(s, period, notyet))]
-            @test collect(zip(table.treated_state_covars, table.state, table.period)) == expected
+            @test collect(zip(table.treated_region_covars, table.region, table.period)) == expected
         end
         @test all(x.integrated2.base_period .== x.integrated2.treat_period .- 1)
     end
 
-    # The control states with notyet = true are those of didint(): the states of later cohorts
+    # The control regions with notyet = true are those of didint(): the regions of later cohorts
     # while they are not yet treated. For s01 (treated in period 3): s03 and s04 until period 4,
     # s05 until period 5, and never s02 (the same cohort). For s03 (treated in period 5): s05
     # in period 5 and before, and never s01, s02 (treated earlier) or s04 (the same cohort).
     x = plot_object(notyet = true, ccc = "int", plot_type = ["integrated", "integrated2"])
-    rows(table, s) = table[(table.treated_state_covars .== s) .& (table.state .!= s), :]
+    rows(table, s) = table[(table.treated_region_covars .== s) .& (table.region .!= s), :]
     s01 = rows(x.integrated, "s01")
-    @test s01.period[s01.state .== "s03"] == 1:4 && s01.period[s01.state .== "s05"] == 1:5 && !("s02" in s01.state)
+    @test s01.period[s01.region .== "s03"] == 1:4 && s01.period[s01.region .== "s05"] == 1:5 && !("s02" in s01.region)
     s03 = rows(x.integrated2, "s03")
-    @test s03.period[s03.state .== "s05"] == [0, 1, 2, 3, 5] && isempty(intersect(s03.state, ["s01", "s02", "s04"]))
+    @test s03.period[s03.region .== "s05"] == [0, 1, 2, 3, 5] && isempty(intersect(s03.region, ["s01", "s02", "s04"]))
 
     # In the first treated period the change since the pre-treatment period is the change since
     # the previous period
     x = plot_object()
     for s in INTEGRATION_TREATED
         g = PLOT_TREATMENT_PERIOD[s]
-        @test x.integrated.delta[(x.integrated.treated_state_covars .== s) .& (x.integrated.period .== g)] ≈
-              x.integrated2.delta[(x.integrated2.treated_state_covars .== s) .& (x.integrated2.period .== g)] atol = 1e-10
+        @test x.integrated.delta[(x.integrated.treated_region_covars .== s) .& (x.integrated.period .== g)] ≈
+              x.integrated2.delta[(x.integrated2.treated_region_covars .== s) .& (x.integrated2.period .== g)] atol = 1e-10
     end
 
-    # A treated state that is not observed in its pre-treatment period has no changes since that period
-    gap = filter(r -> !(r.state == "s01" && r.year == 2003), INTEGRATION_PANEL)
+    # A treated region that is not observed in its pre-treatment period has no changes since that period
+    gap = filter(r -> !(r.region == "s01" && r.year == 2003), INTEGRATION_PANEL)
     with_gap = quiet_call() do
-        DiDInt.didint_plot("y", "state", "year", gap; treated_states = INTEGRATION_TREATED, treatment_times = INPUT_TIMES,
+        DiDInt.didint_plot("y", "region", "year", gap; treated_regions = INTEGRATION_TREATED, treatment_times = INPUT_TIMES,
                            covariates = INTEGRATION_COVARIATES, plot_type = ["conditional2", "integrated2"])
     end
-    @test !("s01" in with_gap.conditional2.treated_state) && !("s01" in with_gap.integrated2.treated_state_covars)
-    @test "s02" in with_gap.conditional2.treated_state && "s02" in with_gap.integrated2.treated_state_covars
+    @test !("s01" in with_gap.conditional2.treated_region) && !("s01" in with_gap.integrated2.treated_region_covars)
+    @test "s02" in with_gap.conditional2.treated_region && "s02" in with_gap.integrated2.treated_region_covars
 end
 
 @testset "Event study plot" begin
     x = plot_object()
-    options = ["none", "hom", "time", "state", "add", "int"]
+    options = ["none", "hom", "time", "region", "add", "int"]
 
-    # The first stage is that of the other plot data and of didint(), on all states: the lambdas
-    # of the treated states are those of the conditional table
-    for option in ["none", "hom", "time", "state", "add"]
+    # The first stage is that of the other plot data and of didint(), on all regions: the lambdas
+    # of the treated regions are those of the conditional table
+    for option in ["none", "hom", "time", "region", "add"]
         lambda, n = conditional_values(x, option)
         rows = x.event_lambdas[x.event_lambdas.ccc .== option, :]
         @test nrow(rows) == 5 * 8
-        @test all(row.lambda == lambda[(row.state, PLOT_TREATMENT_PERIOD[row.state] + row.time_since_treatment)] for row in eachrow(rows))
-        @test all(row.n == n[(row.state, PLOT_TREATMENT_PERIOD[row.state] + row.time_since_treatment)] for row in eachrow(rows))
+        @test all(row.lambda == lambda[(row.region, PLOT_TREATMENT_PERIOD[row.region] + row.time_since_treatment)] for row in eachrow(rows))
+        @test all(row.n == n[(row.region, PLOT_TREATMENT_PERIOD[row.region] + row.time_since_treatment)] for row in eachrow(rows))
     end
-    @test sort(unique(x.event_lambdas.state)) == INTEGRATION_TREATED
+    @test sort(unique(x.event_lambdas.region)) == INTEGRATION_TREATED
 
-    # The estimates are the means of the treated states' lambdas, weighted by their numbers of observations
+    # The estimates are the means of the treated regions' lambdas, weighted by their numbers of observations
     for group in groupby(x.event_lambdas, [:ccc, :time_since_treatment])
         row = only(eachrow(x.event[(x.event.ccc .== first(group.ccc)) .& (x.event.time_since_treatment .== first(group.time_since_treatment)), :]))
         @test row.y ≈ sum(group.n .* group.lambda) / sum(group.n) atol = 1e-12
@@ -228,7 +228,7 @@ end
     end
     @test issorted(collect(zip(x.event.ccc, x.event.time_since_treatment)))
 
-    # One panel per ccc option with the estimates of the data; an interval needs 3 treated states
+    # One panel per ccc option with the estimates of the data; an interval needs 3 treated regions
     layout = DiDInt.plot_layout(x; plot_type = "event")
     @test layout.plot_type == "event" && layout.title == "Event study" && layout.subtitle == "" && isnothing(layout.xticks)
     @test layout.panels == [DiDInt.PLOT_CCC_LABELS[option] for option in options]
@@ -253,14 +253,14 @@ end
     # The outcome is labelled as adjusted for covariates unless only ccc = "none" is shown
     @test layout.ylabel == "y (covariate-adjusted)" && DiDInt.plot_layout(x; plot_type = "event", ccc = "none").ylabel == "y"
 
-    # Selected treated states: the means are those of these states. Under "none" and "int" the
-    # lambdas of a state do not depend on the other states, so the result is that of
-    # didint_plot() for these states alone.
+    # Selected treated regions: the means are those of these regions. Under "none" and "int" the
+    # lambdas of a region do not depend on the other regions, so the result is that of
+    # didint_plot() for these regions alone.
     alone = quiet_call() do
-        DiDInt.didint_plot("y", "state", "year", INTEGRATION_PANEL; treated_states = ["s01", "s03"], treatment_times = [2004, 2006],
+        DiDInt.didint_plot("y", "region", "year", INTEGRATION_PANEL; treated_regions = ["s01", "s03"], treatment_times = [2004, 2006],
                            covariates = INTEGRATION_COVARIATES, plot_type = "event", ccc = ["none", "int"])
     end
-    selected = DiDInt.plot_layout(x; plot_type = "event", treated_states = ["s03", "s01"], ccc = ["int", "none"], groupmin = 2)
+    selected = DiDInt.plot_layout(x; plot_type = "event", treated_regions = ["s03", "s01"], ccc = ["int", "none"], groupmin = 2)
     @test selected.panels == [DiDInt.PLOT_CCC_LABELS["none"], DiDInt.PLOT_CCC_LABELS["int"]]
     for (panel, option) in enumerate(["none", "int"])
         rows = alone.event[alone.event.ccc .== option, :]
@@ -271,7 +271,7 @@ end
         @test collect(skipmissing(series.upper)) ≈ collect(skipmissing(rows.ci_upper)) atol = 1e-10
     end
 
-    # weights = false: the treated states count equally, whatever was chosen in didint_plot()
+    # weights = false: the treated regions count equally, whatever was chosen in didint_plot()
     none = x.event_lambdas[x.event_lambdas.ccc .== "none", :]
     unweighted = DiDInt.plot_layout(x; plot_type = "event", weights = false, ccc = "none")
     expected = combine(groupby(none, :time_since_treatment), :lambda => mean => :y)
@@ -280,16 +280,16 @@ end
     @test unweighted.series.y ≈ expected.y atol = 1e-12
     @test unweighted.series.y ≈ plot_object(plot_type = "event", weights = false, ccc = "none").event.y atol = 1e-12
 
-    # A single treated state (no intervals) and a window of periods; the legend only explains
+    # A single treated region (no intervals) and a window of periods; the legend only explains
     # what is in the window
-    one = DiDInt.plot_layout(x; plot_type = "event", treated_states = "s05", window = (-2, 1))
+    one = DiDInt.plot_layout(x; plot_type = "event", treated_regions = "s05", window = (-2, 1))
     @test sort(unique(one.series.x)) == -2:1 && all(ismissing, one.series.lower)
     @test first.(DiDInt.plot_layout(x; plot_type = "event", window = (-1, 1)).legend_extras) == [:band]
 
     # What cannot be drawn
     @test_throws r"'plot_type' must be" DiDInt.plot_layout(x; plot_type = "trends")
     @test_throws r"plot_type = \"event\" were not prepared" DiDInt.plot_layout(plot_object(plot_type = "conditional"); plot_type = "event")
-    @test_throws r"Not among the treated states" DiDInt.plot_layout(x; plot_type = "event", treated_states = "s09")
+    @test_throws r"Not among the treated regions" DiDInt.plot_layout(x; plot_type = "event", treated_regions = "s09")
     @test_throws r"No data to plot for ccc = \"time\"" DiDInt.plot_layout(plot_object(ccc = "hom"); plot_type = "event", ccc = "time")
     @test_throws r"'window' must be" DiDInt.plot_layout(x; plot_type = "event", window = (3, 1))
     @test_throws r"No data within 'window'" DiDInt.plot_layout(x; plot_type = "event", window = (50, 60))
@@ -297,17 +297,17 @@ end
 
 @testset "Conditional parallel trends plot, one panel per ccc option" begin
     x = plot_object()
-    options = ["none", "hom", "time", "state", "add"]
+    options = ["none", "hom", "time", "region", "add"]
 
     # The data: under "none" the lambdas are the cell means
     none = x.conditional[x.conditional.ccc .== "none", :]
     @test nrow(x.conditional) == 5 * 12 * 8
-    @test all(isapprox(row.lambda, mean(cell_rows(INTEGRATION_PANEL, row.state, 2001 + row.period).y); atol = 1e-10) for row in eachrow(none))
-    @test all(row.n == nrow(cell_rows(INTEGRATION_PANEL, row.state, 2001 + row.period)) for row in eachrow(x.conditional))
+    @test all(isapprox(row.lambda, mean(cell_rows(INTEGRATION_PANEL, row.region, 2001 + row.period).y); atol = 1e-10) for row in eachrow(none))
+    @test all(row.n == nrow(cell_rows(INTEGRATION_PANEL, row.region, 2001 + row.period)) for row in eachrow(x.conditional))
 
     # The default plot
     layout = DiDInt.plot_layout(x)
-    @test layout.plot_type == "conditional" && layout.legend_title == "Treated state"
+    @test layout.plot_type == "conditional" && layout.legend_title == "Treated region"
     @test layout.title == "Conditional parallel trends: y means (covariate-adjusted) by period" && layout.subtitle == ""
     @test layout.ylabel == "y (covariate-adjusted)"
     @test layout.panels == [DiDInt.PLOT_CCC_LABELS[option] for option in options]
@@ -315,7 +315,7 @@ end
     unadjusted = DiDInt.plot_layout(x; ccc = "none")
     @test unadjusted.title == "Conditional parallel trends: y means by period" && unadjusted.ylabel == "y"
 
-    # A line for every state: the treated states each in their colour, the others as controls
+    # A line for every region: the treated regions each in their colour, the others as controls
     lines = unique(layout.series[!, [:panel, :group, :label, :role, :color]])
     @test nrow(lines) == 5 * 12
     for (panel, option) in enumerate(options)
@@ -327,82 +327,82 @@ end
         end
         for c in PLOT_NEVER_TREATED
             series = panel_series(layout, panel; group = c)
-            @test all(series.role .== :control) && all(series.label .== "Control states") && all(series.color .== 0)
+            @test all(series.role .== :control) && all(series.label .== "Control regions") && all(series.color .== 0)
             @test series.y == [lambda[(c, period)] for period in 0:7]
         end
         @test layout.vlines.x[layout.vlines.panel .== panel] == [3, 5, 6]
     end
 
-    # Selected treated states keep their colours; the other treated states are left out
-    selected = DiDInt.plot_layout(x; treated_states = ["s03"], ccc = "hom")
+    # Selected treated regions keep their colours; the other treated regions are left out
+    selected = DiDInt.plot_layout(x; treated_regions = ["s03"], ccc = "hom")
     @test selected.panels == [DiDInt.PLOT_CCC_LABELS["hom"]]
     @test sort(unique(selected.series.group)) == sort(vcat("s03", PLOT_NEVER_TREATED))
     @test all(panel_series(selected, 1; group = "s03").color .== 3) && selected.vlines.x == [5]
     @test DiDInt.plot_layout(x; ccc = "all").panels == layout.panels
     @test DiDInt.plot_layout(x; window = (2, 5)).xticks == (collect(2:5), string.(2003:2006))
-    @test isempty(DiDInt.plot_layout(x; treated_states = "s05", window = (0, 3)).legend_extras)
+    @test isempty(DiDInt.plot_layout(x; treated_regions = "s05", window = (0, 3)).legend_extras)
 
-    # Every treated state has its own colour and entry in the legend, however many there are,
-    # and keeps its colour when only some treated states are selected
+    # Every treated region has its own colour and entry in the legend, however many there are,
+    # and keeps its colour when only some treated regions are selected
     many = quiet_call() do
-        DiDInt.didint_plot("coll", "state", "year", TEST_DATA_FULL; treated_states = ["88", "57", "58", "59", "61", "64", "71", "72", "85", "34"],
+        DiDInt.didint_plot("coll", "region", "year", TEST_DATA_FULL; treated_regions = ["88", "57", "58", "59", "61", "64", "71", "72", "85", "34"],
                            treatment_times = [2000, 1998, 1993, 1997, 1999, 1996, 1991, 1998, 1997, 2000], ccc = "none",
                            plot_type = ["conditional", "conditional2"])
     end
-    merit_states = ["34", "57", "58", "59", "61", "64", "71", "72", "85", "88"]
-    all_states = DiDInt.plot_layout(many)
-    @test unique(all_states.series[all_states.series.role .== :treated, [:group, :label, :color]]) ==
-          DataFrame(group = merit_states, label = merit_states, color = 1:10)
-    @test all_states.legend_title == "Treated state"
-    # a state can be selected by its number when the states are numbers written as strings
-    two = DiDInt.plot_layout(many; treated_states = [71, 58])
+    merit_regions = ["34", "57", "58", "59", "61", "64", "71", "72", "85", "88"]
+    all_regions = DiDInt.plot_layout(many)
+    @test unique(all_regions.series[all_regions.series.role .== :treated, [:group, :label, :color]]) ==
+          DataFrame(group = merit_regions, label = merit_regions, color = 1:10)
+    @test all_regions.legend_title == "Treated region"
+    # a region can be selected by its number when the regions are numbers written as strings
+    two = DiDInt.plot_layout(many; treated_regions = [71, 58])
     @test unique(two.series[two.series.role .== :treated, [:group, :color]]) == DataFrame(group = ["58", "71"], color = [3, 7])
 
-    # Panels of treated states run from the earliest treated state to the latest
-    @test DiDInt.plot_layout(many; facet = "state").panels ==
+    # Panels of treated regions run from the earliest treated region to the latest
+    @test DiDInt.plot_layout(many; facet = "region").panels ==
           ["71 (treated 1991)", "58 (treated 1993)", "64 (treated 1996)", "59 (treated 1997)", "85 (treated 1997)",
            "57 (treated 1998)", "72 (treated 1998)", "61 (treated 1999)", "34 (treated 2000)", "88 (treated 2000)"]
-    @test DiDInt.plot_layout(many; plot_type = "conditional2", treated_states = [34, 71, 64]).panels ==
+    @test DiDInt.plot_layout(many; plot_type = "conditional2", treated_regions = [34, 71, 64]).panels ==
           ["71 (treated 1991)", "64 (treated 1996)", "34 (treated 2000)"]
 
-    # Without the treated states every state is drawn alike, and all treatment periods are marked
-    unknown = DiDInt.didint_plot("y", "state", "year", INTEGRATION_PANEL; treatment_times = INPUT_TIMES, covariates = INTEGRATION_COVARIATES,
+    # Without the treated regions every region is drawn alike, and all treatment periods are marked
+    unknown = DiDInt.didint_plot("y", "region", "year", INTEGRATION_PANEL; treatment_times = INPUT_TIMES, covariates = INTEGRATION_COVARIATES,
                                  ccc = ["hom", "none"], plot_type = "conditional")
     alike = DiDInt.plot_layout(unknown)
-    @test all(alike.series.role .== :state) && length(unique(alike.series.group)) == 12 && alike.vlines.x == [3, 5, 6, 3, 5, 6]
-    @test_throws r"were not given to didint_plot" DiDInt.plot_layout(unknown; treated_states = "s01")
-    @test_throws r"needs the treated states" DiDInt.plot_layout(unknown; facet = "state", ccc = "hom")
+    @test all(alike.series.role .== :region) && length(unique(alike.series.group)) == 12 && alike.vlines.x == [3, 5, 6, 3, 5, 6]
+    @test_throws r"were not given to didint_plot" DiDInt.plot_layout(unknown; treated_regions = "s01")
+    @test_throws r"needs the treated regions" DiDInt.plot_layout(unknown; facet = "region", ccc = "hom")
     @test_throws r"plot_type = \"conditional2\" were not prepared" DiDInt.plot_layout(unknown; plot_type = "conditional2")
 
-    # A state treated throughout is neither a treated state nor a control state
+    # A region treated throughout is neither a treated region nor a control region
     early = quiet_call() do
-        DiDInt.didint_plot("y", "state", "year", INTEGRATION_PANEL; treated_states = vcat(INTEGRATION_TREATED, "s06"),
+        DiDInt.didint_plot("y", "region", "year", INTEGRATION_PANEL; treated_regions = vcat(INTEGRATION_TREATED, "s06"),
                            treatment_times = vcat(INPUT_TIMES, 2001), ccc = "none")
     end
     @test !("s06" in DiDInt.plot_layout(early).series.group)
-    @test !("s06" in DiDInt.plot_layout(early; facet = "state", controls = "separate").series.group)
-    @test !("s06" in early.conditional2.state) && !("s06" in early.event_lambdas.state)
+    @test !("s06" in DiDInt.plot_layout(early; facet = "region", controls = "separate").series.group)
+    @test !("s06" in early.conditional2.region) && !("s06" in early.event_lambdas.region)
 
     @test_throws r"plot_type = \"conditional\" were not prepared" DiDInt.plot_layout(plot_object(ccc = "int"); plot_type = "conditional")
     @test_throws r"'facet' must be" DiDInt.plot_layout(x; facet = "cohort")
     @test_throws r"'controls' must be" DiDInt.plot_layout(x; controls = "mean")
 end
 
-@testset "Conditional parallel trends plot, one panel per treated state" begin
+@testset "Conditional parallel trends plot, one panel per treated region" begin
     x = plot_object(ccc = ["hom", "int"])
     lambda, n = conditional_values(x, "hom")
 
-    # The treated state next to the average control state. The average starts at the controls'
+    # The treated region next to the average control region. The average starts at the controls'
     # weighted mean and then adds the weighted mean of their changes, with weights n_t + n_{t-1}
-    layout = DiDInt.plot_layout(x; plot_type = "conditional", facet = "state")
-    @test layout.panels == PLOT_STATE_TITLES && layout.subtitle == "ccc = \"hom\""
+    layout = DiDInt.plot_layout(x; plot_type = "conditional", facet = "region")
+    @test layout.panels == PLOT_REGION_TITLES && layout.subtitle == "ccc = \"hom\""
     @test layout.title == "Conditional parallel trends: y means (covariate-adjusted) by period"
     @test layout.vlines.panel == 1:5 && layout.vlines.x == PLOT_TREATMENT_PERIODS
     for (panel, s) in enumerate(INTEGRATION_TREATED)
         own = panel_series(layout, panel; role = :treated)
         @test all(own.group .== s) && own.x == 0:7 && own.y == [lambda[(s, period)] for period in 0:7]
         average = panel_series(layout, panel; role = :control_mean)
-        @test average.x == 0:7 && all(average.label .== "Control states (mean, weighted by observations)")
+        @test average.x == 0:7 && all(average.label .== "Control regions (mean, weighted by observations)")
         @test average.y[1] ≈ sum(n[(c, 0)] * lambda[(c, 0)] for c in PLOT_NEVER_TREATED) / sum(n[(c, 0)] for c in PLOT_NEVER_TREATED) atol = 1e-12
         for period in 1:7
             weight(c) = n[(c, period)] + n[(c, period - 1)]
@@ -412,14 +412,14 @@ end
     end
 
     # With equal weights and the same controls in every period, it is the mean of the controls' lambdas
-    equal = DiDInt.plot_layout(x; plot_type = "conditional", facet = "state", weights = false, treated_states = "s04")
+    equal = DiDInt.plot_layout(x; plot_type = "conditional", facet = "region", weights = false, treated_regions = "s04")
     @test equal.panels == ["s04 (treated 2006)"]
     average = panel_series(equal, 1; role = :control_mean)
-    @test all(average.label .== "Control states (mean)")
+    @test all(average.label .== "Control regions (mean)")
     @test average.y ≈ [mean(lambda[(c, period)] for c in PLOT_NEVER_TREATED) for period in 0:7] atol = 1e-12
 
-    # One line per control state instead
-    separate = DiDInt.plot_layout(x; plot_type = "conditional", facet = "state", controls = "separate")
+    # One line per control region instead
+    separate = DiDInt.plot_layout(x; plot_type = "conditional", facet = "region", controls = "separate")
     for panel in 1:5
         controls = panel_series(separate, panel; role = :control)
         @test sort(unique(controls.group)) == PLOT_NEVER_TREATED
@@ -427,24 +427,24 @@ end
         @test nrow(panel_series(separate, panel; role = :treated)) == 8
     end
 
-    # notyet = true: a state of a later cohort is a control up to the period before its
+    # notyet = true: a region of a later cohort is a control up to the period before its
     # treatment, as in didint(). For s01 (treated in period 3): s03 and s04 until period 4, s05
     # until period 5, and never s02 (the same cohort).
     with_notyet = plot_object(ccc = "hom", notyet = true)
     lambda, n = conditional_values(with_notyet, "hom")
-    separate = DiDInt.plot_layout(with_notyet; facet = "state", controls = "separate", treated_states = "s01")
+    separate = DiDInt.plot_layout(with_notyet; facet = "region", controls = "separate", treated_regions = "s01")
     @test panel_series(separate, 1; group = "s03", role = :control).x == 0:4
     @test panel_series(separate, 1; group = "s05", role = :control).x == 0:5
     @test panel_series(separate, 1; group = "s07", role = :control).x == 0:7
     @test nrow(panel_series(separate, 1; group = "s02", role = :control)) == 0
     controls_at(period) = plot_controls("s01", period, true)
-    average = panel_series(DiDInt.plot_layout(with_notyet; facet = "state", weights = false, treated_states = "s01"), 1; role = :control_mean)
+    average = panel_series(DiDInt.plot_layout(with_notyet; facet = "region", weights = false, treated_regions = "s01"), 1; role = :control_mean)
     @test average.y[1] ≈ mean(lambda[(c, 0)] for c in controls_at(0)) atol = 1e-12
     @test diff(average.y) ≈ [mean(lambda[(c, period)] - lambda[(c, period - 1)] for c in controls_at(period)) for period in 1:7] atol = 1e-12
 
-    # The average only depends on the controls' changes: shifting the lambdas of each state by a
+    # The average only depends on the controls' changes: shifting the lambdas of each region by a
     # constant moves the whole line by a constant, also when the set of controls changes
-    shift = Dict(s => 10.0 * i for (i, s) in enumerate(sort(unique(INTEGRATION_PANEL.state))))
+    shift = Dict(s => 10.0 * i for (i, s) in enumerate(sort(unique(INTEGRATION_PANEL.region))))
     shifted = Dict(key => value + shift[key[1]] for (key, value) in lambda)
     for weights in [true, false]
         periods, values = DiDInt.average_of_controls(lambda, n, controls_at, 0:7, weights)
@@ -459,91 +459,91 @@ end
     periods, values = DiDInt.average_of_controls(gaps, Dict(key => 1 for key in keys(gaps)), period -> ["a", "b"], 0:4, true)
     @test periods == [0, 1, 3, 4] && values ≈ [2.0, 2.5, 8.0, 9.0]
 
-    # Several ccc options: a row of panels per treated state, a column per option, each panel
+    # Several ccc options: a row of panels per treated region, a column per option, each panel
     # as the plot of its option alone
     y = plot_object()
-    @test DiDInt.plot_layout(y; facet = "state", ccc = "time").subtitle == "ccc = \"time\""
+    @test DiDInt.plot_layout(y; facet = "region", ccc = "time").subtitle == "ccc = \"time\""
     options = DiDInt.selected_ccc(unique(y.conditional.ccc), nothing)
     @test length(options) >= 2
-    grid = DiDInt.plot_layout(y; facet = "state")
+    grid = DiDInt.plot_layout(y; facet = "region")
     @test grid.subtitle == "" && grid.ncols == length(options) && grid.title == layout.title
-    @test grid.panels == [state * ", ccc = \"" * option * "\"" for state in PLOT_STATE_TITLES for option in options]
+    @test grid.panels == [region * ", ccc = \"" * option * "\"" for region in PLOT_REGION_TITLES for option in options]
     for (i, option) in enumerate(options), controls in ["average", "separate"]
-        alone = DiDInt.plot_layout(y; facet = "state", ccc = option, controls = controls)
-        grid = DiDInt.plot_layout(y; facet = "state", controls = controls)
+        alone = DiDInt.plot_layout(y; facet = "region", ccc = option, controls = controls)
+        grid = DiDInt.plot_layout(y; facet = "region", controls = controls)
         @test isnothing(alone.ncols)
-        for state in eachindex(PLOT_STATE_TITLES)
-            grid_panel = grid.series[grid.series.panel .== (state - 1) * length(options) + i, Not(:panel)]
-            @test isequal(grid_panel, alone.series[alone.series.panel .== state, Not(:panel)])
+        for region in eachindex(PLOT_REGION_TITLES)
+            grid_panel = grid.series[grid.series.panel .== (region - 1) * length(options) + i, Not(:panel)]
+            @test isequal(grid_panel, alone.series[alone.series.panel .== region, Not(:panel)])
         end
     end
-    two = DiDInt.plot_layout(y; facet = "state", ccc = ["state", "hom"], treated_states = "s05")
-    @test two.panels == ["s05 (treated 2007), ccc = \"hom\"", "s05 (treated 2007), ccc = \"state\""] && two.ncols == 2
+    two = DiDInt.plot_layout(y; facet = "region", ccc = ["region", "hom"], treated_regions = "s05")
+    @test two.panels == ["s05 (treated 2007), ccc = \"hom\"", "s05 (treated 2007), ccc = \"region\""] && two.ncols == 2
     @test two.vlines == DataFrame(panel = [1, 2], x = [6, 6])
 end
 
 @testset "Plots of changes since the pre-treatment period (conditional2 and integrated2)" begin
-    # The treated state's change minus the average of its controls' changes is ATT(s,t) of
+    # The treated region's change minus the average of its controls' changes is ATT(s,t) of
     # didint() in every treated period: with the controls weighted by their numbers of
     # observations under weighting = "both" and equally under "none", with and without the
-    # not-yet-treated states as controls
+    # not-yet-treated regions as controls
     for notyet in [false, true], (weights, weighting) in [(true, "both"), (false, "none")]
         x = plot_object(notyet = notyet, ccc = ["hom", "add", "int"], plot_type = ["conditional2", "integrated2"])
         for option in ["hom", "add"]
             layout = DiDInt.plot_layout(x; plot_type = "conditional2", ccc = option, weights = weights)
-            @test layout.plot_type == "conditional2" && layout.panels == PLOT_STATE_TITLES
+            @test layout.plot_type == "conditional2" && layout.panels == PLOT_REGION_TITLES
             @test layout.vlines.x == PLOT_TREATMENT_PERIODS && layout.xticks == (collect(0:7), string.(2001:2008))
             test_gaps_are_atts(layout, integration_didint(ccc = option, agg = "sgt", weighting = weighting, notyet = notyet))
         end
         layout = DiDInt.plot_layout(x; plot_type = "integrated2", weights = weights)
-        @test layout.plot_type == "integrated2" && layout.panels == PLOT_STATE_TITLES
+        @test layout.plot_type == "integrated2" && layout.panels == PLOT_REGION_TITLES
         @test layout.vlines.x == PLOT_TREATMENT_PERIODS && layout.xticks == (collect(0:7), string.(2001:2008))
         test_gaps_are_atts(layout, integration_didint(ccc = "int", agg = "sgt", weighting = weighting, notyet = notyet))
     end
 
     # Titles and labels
     x = plot_object()
-    conditional2 = DiDInt.plot_layout(x; plot_type = "conditional2", ccc = "state")
+    conditional2 = DiDInt.plot_layout(x; plot_type = "conditional2", ccc = "region")
     @test conditional2.title == "Conditional parallel trends: changes since the pre-treatment period"
-    @test conditional2.subtitle == "ccc = \"state\"" && conditional2.ylabel == "Change in y (covariate-adjusted)"
+    @test conditional2.subtitle == "ccc = \"region\"" && conditional2.ylabel == "Change in y (covariate-adjusted)"
     @test DiDInt.plot_layout(x; plot_type = "conditional2", ccc = "none").ylabel == "Change in y"
     integrated2 = DiDInt.plot_layout(x; plot_type = "integrated2")
     @test integrated2.title == "Integrated parallel trends: changes since the pre-treatment period"
     @test integrated2.subtitle == "" && integrated2.ylabel == "Change in predicted y"
     # a title of one's own replaces both lines
-    custom = DiDInt.plot_layout(x; plot_type = "conditional2", ccc = "state", title = "My title")
+    custom = DiDInt.plot_layout(x; plot_type = "conditional2", ccc = "region", title = "My title")
     @test custom.title == "My title" && custom.subtitle == ""
     @test DiDInt.plot_layout(x; plot_type = "integrated2", title = "").title == ""
 
-    # One line per control state, each through zero in the pre-treatment period
-    for (plot_type, table, column, arguments) in [("conditional2", x.conditional2[x.conditional2.ccc .== "hom", :], :treated_state, (ccc = "hom",)),
-                                                  ("integrated2", x.integrated2, :treated_state_covars, (;))]
-        separate = DiDInt.plot_layout(x; plot_type = plot_type, controls = "separate", treated_states = "s05", arguments...)
+    # One line per control region, each through zero in the pre-treatment period
+    for (plot_type, table, column, arguments) in [("conditional2", x.conditional2[x.conditional2.ccc .== "hom", :], :treated_region, (ccc = "hom",)),
+                                                  ("integrated2", x.integrated2, :treated_region_covars, (;))]
+        separate = DiDInt.plot_layout(x; plot_type = plot_type, controls = "separate", treated_regions = "s05", arguments...)
         @test separate.panels == ["s05 (treated 2007)"]
         @test sort(unique(separate.series.group)) == sort(vcat("s05", PLOT_NEVER_TREATED))
         @test all(separate.series.y[separate.series.x .== 5] .== 0) && count(separate.series.x .== 5) == 1 + length(PLOT_NEVER_TREATED)
-        delta = Dict((row.state, row.period) => row.delta for row in eachrow(table[table[!, column] .== "s05", :]))
+        delta = Dict((row.region, row.period) => row.delta for row in eachrow(table[table[!, column] .== "s05", :]))
         @test all(row.y == delta[(row.group, row.x)] for row in eachrow(separate.series) if row.x != 5)
         @test all((row.role == :treated) == (row.group == "s05") for row in eachrow(separate.series))
     end
 
-    # Several ccc options: a row of panels per treated state, a column per option, each panel
+    # Several ccc options: a row of panels per treated region, a column per option, each panel
     # as the plot of its option alone
     options = DiDInt.selected_ccc(unique(x.conditional2.ccc), nothing)
     @test length(options) >= 2
     grid = DiDInt.plot_layout(x; plot_type = "conditional2")
     @test grid.subtitle == "" && grid.ncols == length(options)
-    @test grid.panels == [state * ", ccc = \"" * option * "\"" for state in PLOT_STATE_TITLES for option in options]
+    @test grid.panels == [region * ", ccc = \"" * option * "\"" for region in PLOT_REGION_TITLES for option in options]
     for (i, option) in enumerate(options)
         alone = DiDInt.plot_layout(x; plot_type = "conditional2", ccc = option)
         @test isnothing(alone.ncols)
-        for state in eachindex(PLOT_STATE_TITLES)
-            grid_panel = grid.series[grid.series.panel .== (state - 1) * length(options) + i, Not(:panel)]
-            @test isequal(grid_panel, alone.series[alone.series.panel .== state, Not(:panel)])
+        for region in eachindex(PLOT_REGION_TITLES)
+            grid_panel = grid.series[grid.series.panel .== (region - 1) * length(options) + i, Not(:panel)]
+            @test isequal(grid_panel, alone.series[alone.series.panel .== region, Not(:panel)])
         end
     end
-    two = DiDInt.plot_layout(x; plot_type = "conditional2", ccc = ["state", "hom"], treated_states = "s05")
-    @test two.panels == ["s05 (treated 2007), ccc = \"hom\"", "s05 (treated 2007), ccc = \"state\""] && two.ncols == 2
+    two = DiDInt.plot_layout(x; plot_type = "conditional2", ccc = ["region", "hom"], treated_regions = "s05")
+    @test two.panels == ["s05 (treated 2007), ccc = \"hom\"", "s05 (treated 2007), ccc = \"region\""] && two.ncols == 2
 
     # What cannot be drawn
     @test_throws r"cannot select another option" DiDInt.plot_layout(x; plot_type = "integrated2", ccc = "hom")
@@ -557,12 +557,12 @@ end
 @testset "Integrated parallel trends plot, changes since the previous period" begin
     x = plot_object()
 
-    # In its first treated period, a treated state's change minus the average of its controls'
+    # In its first treated period, a treated region's change minus the average of its controls'
     # changes is its ATT(s,g) under ccc = "int": with the controls weighted by their numbers
     # of observations under weighting = "both", and equally under weighting = "none"
     for (weights, weighting) in [(true, "both"), (false, "none")]
         layout = DiDInt.plot_layout(x; plot_type = "integrated", weights = weights)
-        @test layout.plot_type == "integrated" && layout.panels == PLOT_STATE_TITLES
+        @test layout.plot_type == "integrated" && layout.panels == PLOT_REGION_TITLES
         @test layout.title == "Integrated parallel trends: changes since the previous period" && layout.ylabel == "Change in predicted y"
         @test layout.vlines.x == PLOT_TREATMENT_PERIODS && layout.xticks == (collect(1:7), string.(2002:2008))
         sgt = integration_didint(ccc = "int", agg = "sgt", weighting = weighting)
@@ -571,31 +571,31 @@ end
             own = panel_series(layout, panel; role = :treated)
             average = panel_series(layout, panel; role = :control_mean)
             @test own.x == 1:7 && average.x == 1:7 && all(own.group .== s)
-            att = only(sgt.att_sgt[(sgt.state .== s) .& (year.(sgt.t) .== INPUT_TIMES[panel])])
+            att = only(sgt.att_sgt[(sgt.region .== s) .& (year.(sgt.t) .== INPUT_TIMES[panel])])
             @test only(own.y[own.x .== g]) - only(average.y[average.x .== g]) ≈ att atol = 1e-8
         end
     end
 
-    # One line per control state instead, with the deltas of the data
-    separate = DiDInt.plot_layout(x; plot_type = "integrated", controls = "separate", treated_states = ["s05", "s02"])
+    # One line per control region instead, with the deltas of the data
+    separate = DiDInt.plot_layout(x; plot_type = "integrated", controls = "separate", treated_regions = ["s05", "s02"])
     @test separate.panels == ["s02 (treated 2004)", "s05 (treated 2007)"]
     for (panel, s) in enumerate(["s02", "s05"])
-        delta = Dict((row.state, row.period) => row.delta for row in eachrow(x.integrated[x.integrated.treated_state_covars .== s, :]))
+        delta = Dict((row.region, row.period) => row.delta for row in eachrow(x.integrated[x.integrated.treated_region_covars .== s, :]))
         series = panel_series(separate, panel)
         @test sort(unique(series.group)) == sort(vcat(s, PLOT_NEVER_TREATED))
         @test all(row.y == delta[(row.group, row.x)] for row in eachrow(series))
         @test all((row.role == :treated) == (row.group == s) for row in eachrow(series))
     end
 
-    # notyet = true adds the not-yet-treated states of later cohorts to the controls of the average
+    # notyet = true adds the not-yet-treated regions of later cohorts to the controls of the average
     with_notyet = plot_object(ccc = "int", notyet = true, plot_type = "integrated")
-    layout = DiDInt.plot_layout(with_notyet; weights = false, treated_states = "s01")
+    layout = DiDInt.plot_layout(with_notyet; weights = false, treated_regions = "s01")
     @test layout.plot_type == "integrated"
-    others = with_notyet.integrated[(with_notyet.integrated.treated_state_covars .== "s01") .& (with_notyet.integrated.state .!= "s01"), :]
+    others = with_notyet.integrated[(with_notyet.integrated.treated_region_covars .== "s01") .& (with_notyet.integrated.region .!= "s01"), :]
     @test panel_series(layout, 1; role = :control_mean).y ≈ [mean(others.delta[others.period .== period]) for period in 1:7] atol = 1e-12
     @test count(others.period .== 1) == length(PLOT_NEVER_TREATED) + 3 && count(others.period .== 7) == length(PLOT_NEVER_TREATED)
 
-    @test DiDInt.plot_layout(x; plot_type = "integrated", ccc = "int").panels == PLOT_STATE_TITLES
+    @test DiDInt.plot_layout(x; plot_type = "integrated", ccc = "int").panels == PLOT_REGION_TITLES
     @test_throws r"cannot select another option" DiDInt.plot_layout(x; plot_type = "integrated", ccc = "hom")
     @test_throws r"plot_type = \"integrated\" were not prepared" DiDInt.plot_layout(plot_object(ccc = "hom"); plot_type = "integrated")
 end
@@ -607,20 +607,20 @@ end
 
     cases = [((;), 5),
              ((plot_type = "event",), 6),
-             ((plot_type = "event", ccc = ["none", "int"], treated_states = ["s01", "s03", "s05"], window = (-3, 2), groupmin = 2), 2),
+             ((plot_type = "event", ccc = ["none", "int"], treated_regions = ["s01", "s03", "s05"], window = (-3, 2), groupmin = 2), 2),
              # a confidence interval in a single period (drawn as a bar)
              ((plot_type = "event", ccc = "hom", window = (1, 4), groupmin = 5), 1),
-             ((plot_type = "conditional", treated_states = "s03", ccc = "hom"), 1),
-             ((facet = "state", ccc = "add"), 5),
-             ((facet = "state", ccc = ["hom", "add"], treated_states = ["s01", "s04", "s05"]), 6),
-             ((facet = "state", ccc = "state", controls = "separate", weights = false), 5),
+             ((plot_type = "conditional", treated_regions = "s03", ccc = "hom"), 1),
+             ((facet = "region", ccc = "add"), 5),
+             ((facet = "region", ccc = ["hom", "add"], treated_regions = ["s01", "s04", "s05"]), 6),
+             ((facet = "region", ccc = "region", controls = "separate", weights = false), 5),
              ((plot_type = "conditional2", ccc = "hom"), 5),
-             ((plot_type = "conditional2", ccc = "time", controls = "separate", treated_states = "s04"), 1),
-             ((plot_type = "conditional2", treated_states = ["s01", "s04"]), 10),
+             ((plot_type = "conditional2", ccc = "time", controls = "separate", treated_regions = "s04"), 1),
+             ((plot_type = "conditional2", treated_regions = ["s01", "s04"]), 10),
              ((plot_type = "integrated",), 5),
-             ((plot_type = "integrated", controls = "separate", treated_states = ["s01", "s05"]), 2),
+             ((plot_type = "integrated", controls = "separate", treated_regions = ["s01", "s05"]), 2),
              ((plot_type = "integrated2",), 5),
-             ((plot_type = "integrated2", controls = "separate", weights = false, treated_states = ["s03", "s02"]), 2)]
+             ((plot_type = "integrated2", controls = "separate", weights = false, treated_regions = ["s03", "s02"]), 2)]
     for (arguments, n_panels) in cases
         figure = CairoMakie.plot(x; arguments...)
         @test figure isa CairoMakie.Figure
