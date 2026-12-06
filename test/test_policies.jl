@@ -95,7 +95,7 @@ end
         "treated_regions" => [3, 2] ./ 5,
     )
     for agg in POLICY_AGGS, policy_weighting in ["equal", "treated_obs", "treated_cells", "treated_regions"]
-        results = policy_didint(agg = agg, treated_policies = POLICY_LABELS, policy_aggregation = true, policy_weighting = policy_weighting)
+        results = policy_didint(agg = agg, treated_policies = POLICY_LABELS, combine_policies = true, policy_weighting = policy_weighting)
         first_rows = [findfirst(results.policy .== p) for p in ["A", "B"]]
         att_p = Float64.(results.att_p[first_rows])
         @test att_p ≈ [expected_att_p["A"], expected_att_p["B"]] atol = 1e-10
@@ -110,18 +110,21 @@ end
 end
 
 @testset "Policy argument checks" begin
-    # No pooled columns without policy_aggregation; a non-default policy_weighting errors
+    # No pooled columns without combine_policies; a non-default policy_weighting errors
     results = policy_didint(agg = "policy_cohort", treated_policies = POLICY_LABELS)
     @test !any(occursin("pool", col) || col == "policy_weights" for col in names(results))
     @test_throws r"'policy_weighting' only applies" policy_didint(agg = "policy_cohort", treated_policies = POLICY_LABELS, policy_weighting = "treated_obs")
-    # With a non-policy aggregation, policy_aggregation has nothing to pool and is ignored
-    @test isequal(policy_didint(agg = "cohort", policy_aggregation = true), policy_didint(agg = "cohort"))
-    @test isequal(policy_didint(agg = "cohort", treated_policies = POLICY_LABELS, policy_aggregation = true,
+    # With a non-policy aggregation, combine_policies has nothing to pool and is ignored
+    @test isequal(policy_didint(agg = "cohort", combine_policies = true), policy_didint(agg = "cohort"))
+    @test isequal(policy_didint(agg = "cohort", treated_policies = POLICY_LABELS, combine_policies = true,
                                 policy_weighting = "treated_obs"), policy_didint(agg = "cohort"))
     # With a policy aggregation but no policy inputs there is one policy, so the pool is that policy's ATT
-    single = policy_didint(agg = "policy_cohort", policy_aggregation = true)
+    single = policy_didint(agg = "policy_cohort", combine_policies = true)
     @test single.att_pool[1] ≈ single.att_p[1]
-    @test_throws r"'policy_weighting' must be one of" policy_didint(agg = "policy", policy_aggregation = true, policy_weighting = "inverse_variance")
+    @test_throws r"'policy_weighting' must be one of" policy_didint(agg = "policy", combine_policies = true, policy_weighting = "inverse_variance")
+    # Names used before 0.12.0 are not accepted
+    @test_throws MethodError policy_didint(agg = "policy", policy_aggregation = true)
+    @test_throws r"'policy_weighting' must be one of" policy_didint(agg = "policy", combine_policies = true, policy_weighting = "treated_states")
 
     # pvar / treated_policies validation, as for gvar / treatment_times
     panel = copy(POLICY_PANEL)
@@ -192,7 +195,7 @@ end
 @testset "Jackknife for policies needs at least 2 treated regions per policy" begin
     # Policy B has a single treated region (s05): no jackknife SE for its ATT, but the other
     # policy's ATT and the pooled ATT still get one
-    results = policy_didint(agg = "policy_cohort", treated_policies = ["A", "A", "A", "A", "B"], policy_aggregation = true)
+    results = policy_didint(agg = "policy_cohort", treated_policies = ["A", "A", "A", "A", "B"], combine_policies = true)
     @test !ismissing(results.jknifese_att_p[findfirst(results.policy .== "A")])
     @test ismissing(results.jknifese_att_p[findfirst(results.policy .== "B")])
     @test !ismissing(results.jknifese_att_pool[1])

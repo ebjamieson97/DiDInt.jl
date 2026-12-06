@@ -46,7 +46,7 @@
            ccc::AbstractString = "int",
            agg::AbstractString = "cohort",
            weighting::AbstractString = "both",
-           policy_aggregation::Bool = false,
+           combine_policies::Bool = false,
            policy_weighting::AbstractString = "equal",
            ref::Union{Dict{<:AbstractString, <:AbstractString}, Nothing} = nothing,
            freq::Union{AbstractString, Nothing} = nothing,
@@ -79,7 +79,7 @@ The estimator of Karim & Webb (2025) is computed in five steps:
 4. Sub-aggregate ATTs: weighted means of the ATT(s,t)'s within the groups of the chosen `agg`.
 5. Aggregate ATT: the weighted mean of the sub-aggregate ATTs.
 
-With `policy_aggregation = true`, an optional sixth step pools the ATTs of different policies.
+With `combine_policies = true`, an optional sixth step pools the ATTs of different policies.
 
 Common adoption (every treated region treated at the same time) is the one-cohort case of the same
 estimator, so every `agg` option is available whatever the adoption pattern.
@@ -145,7 +145,7 @@ in `treatment_times`, and so on. A single treatment time applies to every treate
     ATT (second), and the sub-aggregate ATTs within the aggregate ATT (third). `"diff"` weights the first,
     `"att"` the second and third, `"both"` all three, and `"none"` none.
     Options are: `"both"`, `"att"`, `"diff"`, or `"none"`.
-- `policy_aggregation::Bool = false`
+- `combine_policies::Bool = false`
     With a policy aggregation, also report the pooled estimate across policies, `att_pool`, the
     `policy_weighting`-weighted mean of the policies' ATTs, with its own inference columns. Its HC standard
     error has (number of policies - 1) degrees of freedom, so two policies give one degree of freedom.
@@ -154,7 +154,7 @@ in `treatment_times`, and so on. A single treatment time applies to every treate
 - `policy_weighting::AbstractString = "equal"`
     Weight of each policy in `att_pool`: `"equal"` (the typical policy), `"treated_obs"` (the policy's
     treated observations), `"treated_cells"` (its number of treated region-periods) or `"treated_regions"`
-    (its number of treated regions). Only used with `policy_aggregation = true`.
+    (its number of treated regions). Only used with `combine_policies = true`.
 - `covariates::Union{T, Vector{T}} where T <: Union{AbstractString, Symbol, Nothing} = nothing`
     A vector of covariates entered as either strings or symbols (or a single covariate string or symbol),
     or, `nothing` (default). The order of the covariates matters when covariates are collinear: under
@@ -228,7 +228,7 @@ in `treatment_times`, and so on. A single treatment time applies to every treate
 A [`DiDIntResult`](@ref). Displaying it prints a summary of the specification, the aggregate ATT and the sub-aggregate ATTs.
 Its fields hold the results as tables:
 
-- `agg`: the aggregate ATT (for the policy aggregations, the ATT of each policy and, with `policy_aggregation = true`, the pooled ATT).
+- `agg`: the aggregate ATT (for the policy aggregations, the ATT of each policy and, with `combine_policies = true`, the pooled ATT).
 - `sub`: the sub-aggregate ATTs of the chosen `agg`, with the weight of each in the aggregate ATT (`missing` when they are weighted equally).
 - `att_st`: the ATT of each treated region in each period from its treatment time on.
 - `specs`: the specification that was estimated, including the period length, the date range and the number of permutations used.
@@ -248,7 +248,7 @@ The wide table has one row per sub-aggregate ATT:
   (jackknife standard error and p-value) and `ri_pval_` (randomization inference p-value).
 - The aggregate ATT, `agg_att`, with `se_agg_att`, `pval_agg_att`, `jknifese_agg_att`, `jknifepval_agg_att` and `ri_pval_agg_att`,
   on the first row. For the policy aggregations each policy's ATT is in `att_p` (with the same prefixes) on the first row of
-  that policy and, with `policy_aggregation = true`, the pooled ATT is in `att_pool` (with the same prefixes) on the first row and
+  that policy and, with `combine_policies = true`, the pooled ATT is in `att_pool` (with the same prefixes) on the first row and
   each policy's weight in it is in `policy_weights`.
 - `nperm`: the number of permutations used in the randomization inference (first row).
 - `weights`: the weight of each sub-aggregate in the aggregate ATT (for the policy aggregations, in its policy's ATT). It is empty
@@ -280,7 +280,7 @@ function didint(outcome::Union{AbstractString, Symbol},
                 ccc::AbstractString = "int",
                 agg::AbstractString = "cohort",
                 weighting::AbstractString = "both",
-                policy_aggregation::Bool = false,
+                combine_policies::Bool = false,
                 policy_weighting::AbstractString = "equal",
                 ref::Union{Dict{<:AbstractString, <:AbstractString}, Nothing} = nothing,
                 freq::Union{AbstractString, Nothing} = nothing,
@@ -339,13 +339,13 @@ function didint(outcome::Union{AbstractString, Symbol},
     weighting = check_option(weighting, "weighting", ["both", "none", "att", "diff"])
 
     # Pooling across policies only exists for the policy aggregations; with any other agg,
-    # policy_aggregation has nothing to pool and is ignored
+    # combine_policies has nothing to pool and is ignored
     policy_weighting = check_option(policy_weighting, "policy_weighting", ["equal", "treated_obs", "treated_cells", "treated_regions"])
-    if !policy_aggregation && policy_weighting != "equal"
-        error("'policy_weighting' only applies when 'policy_aggregation = true'.")
+    if !combine_policies && policy_weighting != "equal"
+        error("'policy_weighting' only applies when 'combine_policies = true'.")
     end
     if !is_policy_agg(agg)
-        policy_aggregation = false
+        combine_policies = false
     end
 
     #--------------------------------------------------------------------------------------
@@ -461,7 +461,7 @@ function didint(outcome::Union{AbstractString, Symbol},
     # Policies of the treated regions. They only enter the policy aggregations: controls do not
     # depend on policy, so every other agg treats all treated regions as having one policy.
     policy = (labels = Dict(s => (is_policy_agg(agg) ? region_policies[s] : DEFAULT_POLICY) for s in treated_regions),
-              pooled = policy_aggregation, weighting = policy_weighting)
+              pooled = combine_policies, weighting = policy_weighting)
 
     # Warn where the data leave an ATT(s,t) undetermined: under "int", the ATT(s,t)'s that
     # depend on covariates dropped from a cell's regression; under "add", rank deficiency
@@ -472,7 +472,7 @@ function didint(outcome::Union{AbstractString, Symbol},
     att_st = build_att_st(diff_df, weighting, hc, vcov_lambda; integration = integration, policies = policy.labels)
     results = sub_aggregate_results(att_st, agg, weighting, hc; pooled = policy.pooled)
     if is_policy_agg(agg)
-        # Each policy's ATT and, with policy_aggregation, the pooled ATT across policies
+        # Each policy's ATT and, with combine_policies, the pooled ATT across policies
         results = policy_att_results(results, att_st, agg, weighting, hc, policy)
     else
         results = aggregate_att(results, agg, weighting, hc)
@@ -514,7 +514,7 @@ function didint(outcome::Union{AbstractString, Symbol},
     specs = (outcome = outcome, covariates = isnothing(covariates) ? String[] : String.(covariates),
              ccc = ccc, agg = agg, weighting = weighting,
              notyet = use_pre_controls, hc = hc, truejack = truejack, edgecase = edgecase,
-             policy_aggregation = policy_aggregation, policy_weighting = policy_weighting,
+             combine_policies = combine_policies, policy_weighting = policy_weighting,
              nperm = randomize ? Int(results.nperm[1]) : missing, ri_kernel_cutoff = ri_kernel_cutoff, seed = seed,
              period = results.period[1], start_date = results.start_date[1], end_date = results.end_date[1])
     return DiDIntResult(results, att_st, specs)

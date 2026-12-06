@@ -191,7 +191,7 @@ function snapshot_cases()
                    isnothing(pooling) ? "nopool" : "pool=$pooling"], "|")
         kwargs = (ccc = ccc, agg = agg, weighting = "both", use_pre_controls = upc, treated_policies = SNAPSHOT_POLICIES)
         if !isnothing(pooling)
-            kwargs = merge(kwargs, (policy_aggregation = true, policy_weighting = pooling))
+            kwargs = merge(kwargs, (combine_policies = true, policy_weighting = pooling))
         end
         push!(cases, (id = id, file = "policies", dataset = "synth_stag", covariates = covs, kwargs = kwargs))
     end

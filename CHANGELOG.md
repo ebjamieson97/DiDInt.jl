@@ -12,7 +12,8 @@ not kept as aliases. No estimate, standard error or p-value changes.
   `didint()`, `didint_plot()` and `plot`.
 - Option values: `ccc = "state"` is now `ccc = "region"`, `agg = "state"` is now
   `agg = "region"`, and `facet = "state"` (in `plot`) is now `facet = "region"`. The value
-  `"state"` is an error.
+  `"state"` is an error. Likewise `policy_weighting = "treated_states"` is now
+  `policy_weighting = "treated_regions"`.
 - Output: the `state` column of `didint()`'s results and of the tables of `didint_plot()`
   is now `region`; the columns `treated_state` and `treated_state_covars` of the plot data
   are now `treated_region` and `treated_region_covars`; `specs.treated_states` is now
@@ -22,6 +23,12 @@ not kept as aliases. No estimate, standard error or p-value changes.
   `att_sgt` and `agg = "sgt"`.
 - The Stata and R wrappers must pass `region` and `treated_regions`, and read the renamed
   columns.
+
+### Combining policies
+
+- The `policy_aggregation` argument of `didint()` is renamed `combine_policies`; so is the
+  field `specs.policy_aggregation` of the result. Its meaning is unchanged: with a policy
+  aggregation, `combine_policies = true` also reports the pooled ATT across policies.
 
 ## 0.11.0
 

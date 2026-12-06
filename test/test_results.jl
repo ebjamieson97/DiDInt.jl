@@ -61,7 +61,7 @@ end
         @test "policy" in names(result.att_st) && first(names(result.sub)) == "policy"
 
         # With pooling: the pooled ATT first, and each policy's weight in it
-        pooled = result_didint(agg = agg, treated_policies = POLICY_LABELS, policy_aggregation = true, policy_weighting = "treated_obs")
+        pooled = result_didint(agg = agg, treated_policies = POLICY_LABELS, combine_policies = true, policy_weighting = "treated_obs")
         @test pooled.agg.estimate == ["Pooled ATT", "Policy A", "Policy B"]
         @test pooled.agg.att[1] ≈ pooled.table.att_pool[1]
         @test pooled.agg.ri_pval[1] ≈ pooled.table.ri_pval_att_pool[1]
@@ -137,7 +137,7 @@ end
     @test !occursin("more; see the `sub` field", sprint(show, MIME("text/plain"), result_didint(agg = "sgt")))
 
     # Policy aggregations
-    pooled = sprint(show, MIME("text/plain"), result_didint(agg = "policy", treated_policies = POLICY_LABELS, policy_aggregation = true))
+    pooled = sprint(show, MIME("text/plain"), result_didint(agg = "policy", treated_policies = POLICY_LABELS, combine_policies = true))
     @test occursin("Pooled ATT and ATT by policy", pooled) && !occursin("Sub-aggregate ATTs", pooled)
     by_policy = sprint(show, MIME("text/plain"), result_didint(agg = "policy_time", treated_policies = POLICY_LABELS))
     @test occursin("ATT by policy", by_policy) && occursin("Sub-aggregate ATTs by policy and periods since treatment", by_policy)

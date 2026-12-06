@@ -200,18 +200,18 @@ treated_policies = ["A", "A", "B", "A", "B", "A", "B", "B", "A", "B"];
 result_policy = didint(
     "coll", "state", "year", merit;
     treatment_times  = treated_times,
-    treated_regions   = treated_regions,
+    treated_regions  = treated_regions,
     treated_policies = treated_policies,
     seed       = 1234,
     ccc        = "region",
     covariates = [:male, :asian, :black],
     agg        = "policy",
-    policy_aggregation = true,
+    combine_policies = true,
     nperm      = 399
 )
 ```
 
-Setting `policy_aggregation = true` also reports the pooled ATT across policies, here
+Setting `combine_policies = true` also reports the pooled ATT across policies, here
 weighting the two policies equally (the `policy_weight` column).
 See the [Policies](@ref) section for the other policy aggregation options and for the
 weighting of policies in the pooled ATT.
@@ -230,7 +230,7 @@ Under `agg = "cohort"` there are seven cohort ATTs, whether or not policies are 
 result_cohort = didint(
     "coll", "state", "year", merit;
     treatment_times  = treated_times,
-    treated_regions   = treated_regions,
+    treated_regions  = treated_regions,
     treated_policies = treated_policies,
     seed       = 1234,
     ccc        = "region",
@@ -248,7 +248,7 @@ Under `agg = "policy_cohort"` the cohorts are formed within each policy:
 result_policy_cohort = didint(
     "coll", "state", "year", merit;
     treatment_times  = treated_times,
-    treated_regions   = treated_regions,
+    treated_regions  = treated_regions,
     treated_policies = treated_policies,
     seed       = 1234,
     ccc        = "region",
@@ -272,7 +272,7 @@ Comparing the two sets of results:
 - The `weight` column now gives the weight of each cohort ATT *within its policy*, and the
   ATT of each policy (the first table of the output) is the weighted mean of the cohort
   ATTs of that policy. There is no single aggregate ATT; setting
-  `policy_aggregation = true` adds the pooled ATT across policies, as in the example above.
+  `combine_policies = true` adds the pooled ATT across policies, as in the example above.
 
 ---
 

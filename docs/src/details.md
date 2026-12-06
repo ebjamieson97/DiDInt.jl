@@ -13,7 +13,7 @@ The DID-INT estimator is computed in five steps:
 5. The (weighted) mean of the subaggregate ATTs gives the aggregate ATT.
 
 !!! note "Pooling Together Different Policies"
-    If the policies evaluated with a policy aggregation are relatively similar, an overall effect across them may be of interest. This optional sixth step is off by default and is turned on by setting `policy_aggregation = true`; `policy_weighting` then sets how the policies are weighted.
+    If the policies evaluated with a policy aggregation are relatively similar, an overall effect across them may be of interest. This optional sixth step is off by default and is turned on by setting `combine_policies = true`; `policy_weighting` then sets how the policies are weighted.
 
 More explicitly:
 
@@ -202,7 +202,7 @@ Policies do not change which regions serve as controls: the controls of a treate
 
 For these options the ATT of each policy, $\widehat{\mathrm{ATT}}_p$, is the weighted mean of the subaggregate ATTs of that policy, in the same way that the aggregate ATT is the weighted mean of all subaggregate ATTs for the other aggregation options. There is no `agg_att` column for the policy aggregation options.
 
-Setting `policy_aggregation = true` additionally reports a pooled ATT across policies in the `att_pool` column:
+Setting `combine_policies = true` additionally reports a pooled ATT across policies in the `att_pool` column:
 
 ```math
 \widehat{\mathrm{ATT}}_{pool} = \sum_{p} \omega_p\, \widehat{\mathrm{ATT}}_p, \qquad \sum_p \omega_p = 1

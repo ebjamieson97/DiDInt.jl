@@ -315,9 +315,9 @@ end
     policies = ["A", "A", "B"]
     messages = warning_messages(() -> didint("y", "region", "year", data; treated_regions = ["s1", "s2", "s3"],
                                              treatment_times = [2003, 2003, 2005], treated_policies = policies, agg = "policy",
-                                             policy_aggregation = true, nperm = 399, seed = 1234))
+                                             combine_policies = true, nperm = 399, seed = 1234))
     @test !mentions_jackknife(messages)
-    pooled = quiet_didint(data, cohorts; treated_policies = policies, agg = "policy", policy_aggregation = true)
+    pooled = quiet_didint(data, cohorts; treated_policies = policies, agg = "policy", combine_policies = true)
     @test !ismissing(pooled.jknifese_att_p[1]) && ismissing(pooled.jknifese_att_p[2])
     @test !ismissing(pooled.jknifese_att_pool[1])
 end

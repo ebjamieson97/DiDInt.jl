@@ -20,7 +20,7 @@ estimates. Its fields hold the estimates as tables:
 
 - `agg::DataFrame`: the top-level estimates, one row each. For most aggregations this is the single
   aggregate ATT. For the policy aggregations it is the ATT of each policy, preceded by the pooled ATT
-  across policies when `policy_aggregation = true` (the column `policy_weight` then holds each policy's
+  across policies when `combine_policies = true` (the column `policy_weight` then holds each policy's
   weight in the pooled ATT).
 - `sub::DataFrame`: the sub-aggregate ATTs of the chosen `agg`, one row each, identified by the leading
   column(s) (for example `treatment_time` under `agg = "cohort"`). `weight` is the weight of each
@@ -106,7 +106,7 @@ function DiDIntResult(table::DataFrame, att_st::DataFrame, specs::NamedTuple)
         policies = unique(table.policy)
         first_rows = [findfirst(table.policy .== p) for p in policies]
         agg = DataFrame(:estimate => ["Policy " * p for p in policies], estimate_columns(table, "att_p", first_rows)...)
-        if specs.policy_aggregation
+        if specs.combine_policies
             agg.policy_weight = Vector{Union{Missing, Float64}}(table.policy_weights[first_rows])
             pooled = DataFrame(:estimate => ["Pooled ATT"], estimate_columns(table, "att_pool", 1:1)...)
             pooled.policy_weight = Union{Missing, Float64}[missing]
@@ -172,7 +172,7 @@ function Base.show(io::IO, ::MIME"text/plain", result::DiDIntResult)
     println(io, "  Permutations:     ", ismissing(specs.nperm) ? "randomization inference was not performed" : string(specs.nperm, " (seed ", specs.seed, ")"))
 
     println(io)
-    println(io, !is_policy_agg(specs.agg) ? "Aggregate ATT" : specs.policy_aggregation ? "Pooled ATT and ATT by policy" : "ATT by policy")
+    println(io, !is_policy_agg(specs.agg) ? "Aggregate ATT" : specs.combine_policies ? "Pooled ATT and ATT by policy" : "ATT by policy")
     show_table(result.agg)
 
     # For agg = "policy" the sub-aggregates are the policies' ATTs shown above
