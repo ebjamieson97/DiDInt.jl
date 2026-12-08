@@ -49,18 +49,22 @@ covariates as each `ccc` option specifies and estimated on all regions as in `di
   except `"int"`.
 - `"conditional2"`: for each treated region, the change in `λ` of that region and of its control regions since the
   period before the treated region's treatment (the pre-treatment period). These are the differences from which
-  `didint()` computes its estimates.
+  `didint()` computes its estimates under staggered adoption.
 - `"integrated"`: integrated parallel trends (`ccc = "int"`), the diagnostic of Karim & Webb (2025, eqs. 36-38). The
   outcome is regressed on the covariates separately in every region-period cell. For each treated region, the change
   from one period to the next in the predicted outcome is computed for that region and for its control regions, all
   evaluated at the treated region's covariate means in the later period.
 - `"integrated2"`: the same changes measured from the pre-treatment period of the treated region, which are the
-  integrated differences from which `didint()` computes its estimates under `ccc = "int"`.
+  integrated differences from which `didint()` computes its estimates under `ccc = "int"` and staggered adoption.
 - `"event"`: event study, the `λ(s,t)` of the treated regions averaged by period relative to treatment, for each
   `ccc` option.
 
 In `"conditional2"` and `"integrated2"`, the change of a treated region minus the average change of its control
 regions is its ATT in a treated period, and a placebo estimate in a period before treatment.
+
+Under common adoption (every treated region treated at the same time) `didint()` compares the periods from
+treatment on with all the pre-treatment periods, not with the period before treatment, so `"conditional2"` and
+`"integrated2"` are not prepared.
 
 The arguments `treated_regions` and `treatment_times` should be entered such that the first element in
 `treated_regions` refers to the region treated at the date entered as the first element in `treatment_times`,
@@ -93,7 +97,8 @@ in `treatment_times`, and so on.
 - `plot_type::Union{AbstractString, Vector{<:AbstractString}} = "all"`
     The kinds of plot data to prepare: `"all"`, or any combination of `"event"`, `"conditional"`, `"conditional2"`,
     `"integrated"` and `"integrated2"`. With `"all"`, the kinds that the other arguments do not allow are left out:
-    without the treated regions only `"conditional"` is prepared (with a warning).
+    without the treated regions only `"conditional"` is prepared (with a warning), and under common adoption
+    `"conditional2"` and `"integrated2"` are not. Asking by name for a kind that cannot be prepared is an error.
 - `ccc::Union{AbstractString, Vector{<:AbstractString}} = "all"`
     Specify which versions of DID-INT should be used.
     Options are either `"all"`, or any combination of: `"none"`, `"hom"`, `"time"`, `"region"`, "`add`", and `"int"`.
@@ -301,6 +306,22 @@ function didint_plot(
                                                                                                              end_date, treatment_times, treated_regions)
     if needs_treated_regions && isempty(treated_regions)
         error("None of the treated regions has a treatment time within the data used (after its first date and no later than its last date).")
+    end
+
+    # Under common adoption (every treated region first treated in the same period) didint()
+    # estimates the ATT by one regression on region and period effects, in which every
+    # pre-treatment period is part of the base. The changes since the period before treatment
+    # ("conditional2" and "integrated2") are then not the differences behind its estimate,
+    # and they are not prepared.
+    if has_treated_regions && length(unique(treatment_times)) == 1
+        for type in ("conditional2", "integrated2")
+            type in plot_types || continue
+            all_types || error("plot_type = \"$type\" is not available under common adoption (every treated region treated at " *
+                               "the same time): didint() then compares the periods from treatment on with all the pre-treatment " *
+                               "periods, not with the period before treatment. Use plot_type = \"" *
+                               (type == "conditional2" ? "conditional" : "integrated") * "\" instead.")
+            filter!(!=(type), plot_types)
+        end
     end
 
     # Regions as strings from here on (as are treated_regions)

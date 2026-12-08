@@ -213,15 +213,16 @@ end
 end
 
 @testset "Edge-case SE under int with covariates: variance conditional on the covariates" begin
-    # One treated region (s01, treated 2004) and one control (s06)
-    panel = INTEGRATION_PANEL[in.(INTEGRATION_PANEL.region, Ref(["s01", "s06"])), :]
-    cohorts = Dict("s01" => 2004)
+    # Region s01 (treated 2004) with a single control (s06). Region s03, treated in 2006, makes
+    # the adoption staggered, so that s01 has an ATT(s,t) in every period from 2004 on.
+    panel = INTEGRATION_PANEL[in.(INTEGRATION_PANEL.region, Ref(["s01", "s03", "s06"])), :]
+    cohorts = Dict("s01" => 2004, "s03" => 2006)
     for hc in ["hc0", "hc1"]
         edge = integration_didint(panel; cohorts = cohorts, ccc = "int", agg = "sgt", edgecase = true, hc = hc)
         no_edge = integration_didint(panel; cohorts = cohorts, ccc = "int", agg = "sgt", edgecase = false, hc = hc)
         @test all(ismissing, no_edge.se_att_sgt)
         @test edge.att_sgt ≈ no_edge.att_sgt atol = 1e-10
-        for row in eachrow(edge)
+        for row in eachrow(edge[edge.region .== "s01", :])
             t, r1 = year(row.t), 2003
             cells = [cell_ols(panel, "s01", t; hc_scale = hc), cell_ols(panel, "s01", r1; hc_scale = hc),
                      cell_ols(panel, "s06", t; hc_scale = hc), cell_ols(panel, "s06", r1; hc_scale = hc)]
@@ -243,9 +244,10 @@ end
 
 @testset "Edge-case SE under int without covariates: the sum of the four Var(lambda)" begin
     # Without covariates the conditional variance reduces to the sum of the variances of the
-    # four cell means, the formula used for every ccc before covariates enter
-    panel = INTEGRATION_PANEL[in.(INTEGRATION_PANEL.region, Ref(["s01", "s06"])), :]
-    cohorts = Dict("s01" => 2004)
+    # four cell means, the formula used for every ccc before covariates enter. As above, s01
+    # with the single control s06, and s03 to make the adoption staggered.
+    panel = INTEGRATION_PANEL[in.(INTEGRATION_PANEL.region, Ref(["s01", "s03", "s06"])), :]
+    cohorts = Dict("s01" => 2004, "s03" => 2006)
     function mean_variance(s, yr, hc)
         y = cell_rows(panel, s, yr).y
         n = length(y)
@@ -253,7 +255,7 @@ end
     end
     for hc in ["hc0", "hc1"]
         edge = integration_didint(panel; cohorts = cohorts, ccc = "int", agg = "sgt", edgecase = true, hc = hc, covariates = nothing)
-        for row in eachrow(edge)
+        for row in eachrow(edge[edge.region .== "s01", :])
             t, r1 = year(row.t), 2003
             variance = sum(mean_variance(s, yr, hc) for (s, yr) in [("s01", t), ("s01", r1), ("s06", t), ("s06", r1)])
             @test row.se_att_sgt ≈ sqrt(variance) rtol = 1e-8
@@ -287,6 +289,8 @@ end
     # A short Monte Carlo. Two regions (T treated in 2002, C control), two periods, and
     # cell-specific slopes that do not cancel. The covariates are drawn once and held fixed;
     # only the errors are redrawn, so the sampling SD is the one conditional on the covariates.
+    # This is common adoption with two regions and two periods, where the ATT is the
+    # ATT(s,t) of the four cells and has the same edge-case standard error.
     rng = Random.MersenneTwister(20260115)
     cells = [("T", 2001, 0.0, 0.5, 0.0), ("T", 2002, 1.0, 1.5, 0.8), ("C", 2001, 0.3, 1.0, 0.2), ("C", 2002, 0.6, 0.2, 0.5)]
     design = DataFrame(region = String[], year = Int[], x1 = Float64[], x2 = Float64[], signal = Float64[])
@@ -312,9 +316,9 @@ end
     ses = Float64[]
     for _ in 1:15
         panel = draw_panel()
-        result = integration_didint(panel; cohorts = Dict("T" => 2002), ccc = "int", agg = "sgt", edgecase = true)
-        @test only(result.att_sgt) ≈ direct_att(panel) atol = 1e-8
-        push!(ses, only(result.se_att_sgt))
+        result = integration_didint(panel; cohorts = Dict("T" => 2002), ccc = "int", edgecase = true)
+        @test only(result.agg_att) ≈ direct_att(panel) atol = 1e-8
+        push!(ses, only(result.se_agg_att))
     end
     @test 0.85 < mean(ses) / sampling_sd < 1.15
 end

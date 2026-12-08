@@ -18,20 +18,23 @@
 The results of [`didint`](@ref). Displaying it prints a summary of the specification and of the
 estimates. Its fields hold the estimates as tables:
 
-- `agg::DataFrame`: the top-level estimates, one row each. For most aggregations this is the single
-  aggregate ATT. For the policy aggregations it is the ATT of each policy, preceded by the pooled ATT
-  across policies when `combine_policies = true` (the column `policy_weight` then holds each policy's
-  weight in the pooled ATT).
+- `agg::DataFrame`: the top-level estimates, one row each. For most aggregations, and under common
+  adoption, this is the single aggregate ATT. For the policy aggregations it is the ATT of each policy,
+  preceded by the pooled ATT across policies when `combine_policies = true` (the column `policy_weight`
+  then holds each policy's weight in the pooled ATT).
 - `sub::DataFrame`: the sub-aggregate ATTs of the chosen `agg`, one row each, identified by the leading
   column(s) (for example `treatment_time` under `agg = "cohort"`). `weight` is the weight of each
   sub-aggregate in the aggregate ATT (or in its policy's ATT); it is `missing` when the sub-aggregates are
-  weighted equally (`weighting = "none"` or `"diff"`).
+  weighted equally (`weighting = "none"` or `"diff"`). Under common adoption (every treated region treated
+  at the same time) the estimate is a single regression without sub-aggregates, and `sub` has no rows
+  unless a policy aggregation is used.
 - `att_st::DataFrame`: the ATT of each treated region (`region`) in each period (`t`) from its treatment time
   (`gvar`) on, from which every other estimate is computed, with the number of control regions behind it
   (`n_controls`) and the treated region's numbers of observations (`n_t` in period `t`; `n` in period `t`
-  and in the period before treatment, `r1`, together).
+  and in the period before treatment, `r1`, together). It is empty under common adoption.
 - `specs::NamedTuple`: the specification that was estimated (`agg`, `ccc`, `weighting`, `nperm`, `seed`,
-  the period length and date range, and so on).
+  the period length and date range, and so on). `adoption` is `"common"` or `"staggered"`; under common
+  adoption `agg` is `"none"`, or `"policy"` with a policy aggregation.
 - `table::DataFrame`: every result in one wide table, as passed to the Stata and R wrappers.
 
 In `agg` and `sub`, the estimate is in `att` and its inference in `se` and `pval` (heteroskedasticity-consistent
@@ -84,6 +87,15 @@ function DiDIntResult(table::DataFrame, att_st::DataFrame, specs::NamedTuple)
     # Arrange the wide table of results (one row per sub-aggregate, top-level estimates on the
     # first row or on the first row of each policy) into the tables of a DiDIntResult
     agg_option = specs.agg
+
+    # Common adoption without policies: the table is the aggregate ATT alone. There are no
+    # sub-aggregates, so `sub` has the usual columns and no rows.
+    if agg_option == "none"
+        agg = DataFrame(:estimate => ["Aggregate ATT"], estimate_columns(table, "agg_att", 1:1)...)
+        sub = DataFrame([Symbol(column) => Union{Missing, Float64}[] for (column, _) in ESTIMATE_COLUMNS])
+        sub.weight = Union{Missing, Float64}[]
+        return DiDIntResult(agg, sub, att_st, specs, table)
+    end
     spec = SUB_AGG_SPECS[agg_option]
 
     # When the sub-aggregates are weighted equally (weighting = "none" or "diff") the wide table
@@ -114,8 +126,9 @@ function DiDIntResult(table::DataFrame, att_st::DataFrame, specs::NamedTuple)
         end
     end
 
-    # The ATT of each treated region and period; the policy only matters for the policy aggregations
-    att_st = is_policy_agg(agg_option) ? copy(att_st) : select(att_st, Not(:policy))
+    # The ATT of each treated region and period; the policy only matters for the policy
+    # aggregations. Under common adoption there are none and the table is empty.
+    att_st = (is_policy_agg(agg_option) || isempty(att_st)) ? copy(att_st) : select(att_st, Not(:policy))
 
     return DiDIntResult(agg, sub, att_st, specs, table)
 end
@@ -143,8 +156,12 @@ function Base.show(io::IO, result::DiDIntResult)
 
     # One-line form, used inside collections
     specs = result.specs
-    print(io, "DiDIntResult(agg = \"", specs.agg, "\", ccc = \"", specs.ccc, "\", ", nrow(result.sub), " sub-aggregate ATT",
-          nrow(result.sub) == 1 ? "" : "s")
+    if specs.agg == "none"
+        print(io, "DiDIntResult(common adoption, ccc = \"", specs.ccc, "\"")
+    else
+        print(io, "DiDIntResult(agg = \"", specs.agg, "\", ccc = \"", specs.ccc, "\", ", nrow(result.sub), " sub-aggregate ATT",
+              nrow(result.sub) == 1 ? "" : "s")
+    end
     if !is_policy_agg(specs.agg)
         print(io, ", aggregate ATT = ", round(result.agg.att[1], sigdigits = 5))
     end
@@ -164,7 +181,11 @@ function Base.show(io::IO, ::MIME"text/plain", result::DiDIntResult)
     if has_covariates
         println(io, "  Covariates:       ", join(specs.covariates, ", "))
     end
-    println(io, "  Aggregation:      \"", specs.agg, "\" (by ", GROUP_LABELS[specs.agg], ")")
+    if specs.adoption == "common"
+        println(io, "  Adoption:         common (one regression on region and period effects", specs.agg == "policy" ? " per policy)" : ")")
+    else
+        println(io, "  Aggregation:      \"", specs.agg, "\" (by ", GROUP_LABELS[specs.agg], ")")
+    end
     println(io, "  Weighting:        \"", specs.weighting, "\"")
     println(io, "  Controls:         ", specs.notyet ? "never-treated and not-yet-treated regions" : "never-treated regions")
     println(io, "  Periods:          ", specs.period, ", from ", specs.start_date, " to ", specs.end_date)
@@ -175,8 +196,9 @@ function Base.show(io::IO, ::MIME"text/plain", result::DiDIntResult)
     println(io, !is_policy_agg(specs.agg) ? "Aggregate ATT" : specs.combine_policies ? "Pooled ATT and ATT by policy" : "ATT by policy")
     show_table(result.agg)
 
-    # For agg = "policy" the sub-aggregates are the policies' ATTs shown above
-    if specs.agg != "policy"
+    # For agg = "policy" the sub-aggregates are the policies' ATTs shown above, and common
+    # adoption without policies has none
+    if !(specs.agg in ("policy", "none"))
         n_sub = nrow(result.sub)
         println(io)
         println(io)
@@ -228,6 +250,7 @@ Labels of the estimates returned by `coef(result; level = level)`.
 """
 function StatsAPI.coefnames(result::DiDIntResult; level::Symbol = :agg)
     level == :agg && return copy(estimates_table(result, level).estimate)
+    result.specs.agg == "none" && return String[]
 
     # A sub-aggregate is labelled by the values of its key columns
     keys = [string(col) for (col, _, _) in SUB_AGG_SPECS[result.specs.agg].keys]

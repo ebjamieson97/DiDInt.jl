@@ -10,11 +10,14 @@
 #                                                                                         #
 # The first stage is in common_computation.jl, the argument and data checks are in        #
 # data_checks.jl and date_helpers.jl, and the engine that recomputes the estimates for    #
-# the jackknife and the randomization inference is in batched_engine.jl.                  #
+# the jackknife and the randomization inference is in batched_engine.jl. The second       #
+# stage under common adoption, a single regression, is in common_adoption.jl.             #
 #                                                                                         #
 # Papers referred to in the comments:                                                     #
 #   Karim & Webb (2025), "Good Controls Gone Bad: Difference-in-Differences with          #
 #       Covariates" (the DID-INT paper; equation numbers are from this paper)             #
+#   Karim, Webb, Austin & Strumpf (2026), "Difference-in-Differences with Unpoolable      #
+#       Data" (the UN-DID paper)                                                          #
 #   Austin, Strumpf, Karim & Webb (2026), "Which Policy Works, and Where?"                #
 #   Callaway & Sant'Anna (2021), "Difference-in-Differences with multiple time periods"   #
 #   MacKinnon & Webb (2020), "Randomization inference for difference-in-differences       #
@@ -67,7 +70,8 @@ The `didint()` function estimates the average effect of treatment on the treated
 while accounting for covariates that may vary by region, time, or by both region and time simultaneously.
 
 # Details
-The estimator of Karim & Webb (2025) is computed in five steps:
+Under staggered adoption (treated regions with different treatment times) the estimator of
+Karim & Webb (2025) is computed in five steps:
 
 1. First stage: a covariate-adjusted mean of the outcome, `λ(s,t)`, is estimated for every region `s`
    and period `t`, with the covariate effects restricted as the `ccc` argument specifies.
@@ -81,8 +85,15 @@ The estimator of Karim & Webb (2025) is computed in five steps:
 
 With `combine_policies = true`, an optional sixth step pools the ATTs of different policies.
 
-Common adoption (every treated region treated at the same time) is the one-cohort case of the same
-estimator, so every `agg` option is available whatever the adoption pattern.
+Under common adoption (every treated region treated at the same time) the first stage is the same and
+Steps 2 to 5 are replaced by one regression, as in Karim, Webb, Austin & Strumpf (2026, Section 5.1): the
+first-stage estimates of every region and period are regressed on region effects, period effects and
+the treatment indicator, and the coefficient of the treatment indicator is the ATT. It compares the
+periods from treatment on with all the pre-treatment periods, instead of with the period just before
+treatment. Under `ccc = "int"` with covariates the regression uses each cell's fitted outcome at
+covariate means of the treated regions, which keeps the integration of Karim & Webb (2025). There are
+no ATT(s,t)'s and no sub-aggregate ATTs: the result is the aggregate ATT or, with a policy aggregation,
+the ATT of each policy, from one such regression per policy on that policy's treated regions and the controls.
 
 The arguments `treated_regions` and `treatment_times` should be entered such that the first element in
 `treated_regions` refers to the region treated at the date entered as the first element in `treatment_times`,
@@ -139,12 +150,16 @@ in `treatment_times`, and so on. A single treatment time applies to every treate
     policy) and report each policy's ATT in `att_p`, on the first row of that policy, instead of `agg_att`.
     Unlike the group effects of Callaway & Sant'Anna (2021), which weight a cohort's post-treatment periods
     equally, `"cohort"` weights them as `weighting` specifies.
+    Under common adoption there are no sub-aggregates and `agg` only decides whether one ATT is estimated
+    (every option that is not a policy aggregation) or one per policy (every policy aggregation).
 - `weighting::AbstractString = "both"`
     Decides which of the three averages behind an estimate are weighted by numbers of observations:
     the controls' long differences within each ATT(s,t) (first), the ATT(s,t)'s within each sub-aggregate
     ATT (second), and the sub-aggregate ATTs within the aggregate ATT (third). `"diff"` weights the first,
     `"att"` the second and third, `"both"` all three, and `"none"` none.
     Options are: `"both"`, `"att"`, `"diff"`, or `"none"`.
+    Under common adoption there is one regression instead of three averages: `"none"` weights its
+    region-period cells equally, and every other option weights them by their numbers of observations.
 - `combine_policies::Bool = false`
     With a policy aggregation, also report the pooled estimate across policies, `att_pool`, the
     `policy_weighting`-weighted mean of the policies' ATTs, with its own inference columns. Its HC standard
@@ -164,7 +179,8 @@ in `treatment_times`, and so on. A single treatment time applies to every treate
     `"region"` and `"time"`, and under `"int"` the ATT(s,t)'s that depend on a dropped covariate.
 - `notyet::Union{Nothing, Bool} = nothing`
     Determine if pre-treatment periods from treated regions should be used as controls
-    (`use_pre_controls` is an alias).
+    (`use_pre_controls` is an alias). It has no effect under common adoption, where no region is
+    treated later than another.
 - `ref::Union{Dict{<:AbstractString, <:AbstractString}, Nothing} = nothing`
     A dictionary specifying which category in a categorical variable should be used
     as the reference (baseline) category.
@@ -207,6 +223,8 @@ in `treatment_times`, and so on. A single treatment time applies to every treate
     comes from the spread of the estimates it averages and treats them as independent; estimates that
     share control regions are not, so it can be too small. The jackknife and the randomization inference
     do not rely on that independence.
+    Under common adoption the HC standard error is that of the treatment indicator's coefficient in the
+    regression on region and period effects, which has one observation per region-period cell.
 - `truejack::Bool = false`
     When `ccc` is set to either `"add"`, `"time"`, or `"hom"`, then in order to get valid jackknife
     standard errors, we need to re-estimate the DID-INT model from square one (re-running the first stage).
@@ -223,6 +241,9 @@ in `treatment_times`, and so on. A single treatment time applies to every treate
     region-period cells are independent, as in repeated cross-sections. With panel data, where the same individuals are observed in several
     periods, it omits the covariances between a region's periods, and the `edgecase` standard errors are then generally biased.
     Not available for `ccc = "add"`.
+    Under common adoption the regression lacks residual degrees of freedom only with one treated region,
+    one control region, one period before treatment and one from treatment on; `edgecase` gives the standard
+    error in that case and changes nothing otherwise.
 
 # Returns
 A [`DiDIntResult`](@ref). Displaying it prints a summary of the specification, the aggregate ATT and the sub-aggregate ATTs.
@@ -259,8 +280,13 @@ A jackknife needs at least two treated and two control regions, overall and for 
 `"region"` and `"sgt"`, which each have a single treated region, never have jackknife standard errors. Estimates that cannot be
 computed are `missing`.
 
+Under common adoption `specs.adoption` is `"common"` (otherwise `"staggered"`), `att_st` is empty, and `sub` is empty unless
+a policy aggregation is used. The wide table then has a single row with `agg_att`, its inference columns, `nperm`, `period`,
+`start_date` and `end_date`; with a policy aggregation it has the columns of `agg = "policy"`, one row per policy.
+
 # Citations
 - Karim & Webb (2025). "Good Controls Gone Bad: Difference-in-Differences with Covariates". https://arxiv.org/abs/2412.14447
+- Karim, Webb, Austin & Strumpf (2026). "Difference-in-Differences with Unpoolable Data". https://arxiv.org/abs/2403.15910
 - MacKinnon & Webb (2020). "Randomization inference for difference-in-differences with few treated clusters". https://doi.org/10.1016/j.jeconom.2020.04.024
 - Racine & MacKinnon (2007). "Inference via kernel smoothing of bootstrap P values". https://doi.org/10.1016/j.csda.2006.11.013
 - Callaway & Sant'Anna (2021). "Difference-in-Differences with multiple time periods". https://doi.org/10.1016/j.jeconom.2020.12.001
@@ -360,8 +386,7 @@ function didint(outcome::Union{AbstractString, Symbol},
                                                warn_missing_covariates = false)
 
     # Treated regions and treatment times as vectors of the same length, each region listed once.
-    # A single treatment time applies to every treated region: common adoption is the one-cohort
-    # case of the same estimator.
+    # A single treatment time applies to every treated region.
     treated_regions, treatment_times = check_treated_regions(treated_regions, treatment_times)
 
     # Make sure control regions exist. Not-yet-treated regions can only serve as controls when
@@ -399,6 +424,15 @@ function didint(outcome::Union{AbstractString, Symbol},
     treated_regions, treatment_times = validate_treated_regions(treated_regions, treatment_times, data_copy)
     check_treatment_windows(treated_regions, treatment_times, data_copy)
 
+    # Common adoption: every treated region is first treated in the same period. The second
+    # stage is then a single regression that gives the aggregate ATT, or one per policy with a
+    # policy aggregation; there are no sub-aggregates and no not-yet-treated regions.
+    common_adoption = length(unique(treatment_times)) == 1
+    if common_adoption
+        agg = is_policy_agg(agg) ? "policy" : "none"
+        use_pre_controls = false
+    end
+
     # Regions as strings from here on (as are treated_regions)
     data_copy, treated_regions = validate_string_treated_regions(data_copy; treated_regions = treated_regions)
 
@@ -432,7 +466,29 @@ function didint(outcome::Union{AbstractString, Symbol},
     lambda_df, vcov_lambda, covariate_fit = first_stage(data_copy, ccc, covariates_to_include, hc, edgecase,
                                                         time_to_index = time_to_index, treatment_times = treatment_times,
                                                         match_to_these_dates = match_to_these_dates,
-                                                        treated_regions = treated_regions, use_pre_controls = use_pre_controls)
+                                                        treated_regions = treated_regions, use_pre_controls = use_pre_controls,
+                                                        common_adoption = common_adoption)
+
+    # Policies of the treated regions. They only enter the policy aggregations: controls do not
+    # depend on policy, so every other agg treats all treated regions as having one policy.
+    policy = (labels = Dict(s => (is_policy_agg(agg) ? region_policies[s] : DEFAULT_POLICY) for s in treated_regions),
+              pooled = combine_policies, weighting = policy_weighting)
+
+    if common_adoption
+
+    #--------------------------------------------------------------------------------------
+    # Steps 4 to 6 under common adoption: one regression of the first-stage estimates on
+    # region effects, period effects and the treatment indicator gives the ATT (Karim, Webb,
+    # Austin & Strumpf 2026, Section 5.1), with its HC standard error, its jackknife and its
+    # randomization inference. There are no ATT(s,t)'s.
+    #--------------------------------------------------------------------------------------
+
+    results, randomize = common_adoption_second_stage(lambda_df, covariate_fit, vcov_lambda, data_copy, treatment_times[1],
+                                                      policy, is_policy_agg(agg), ccc, covariates_to_include, weighting, hc,
+                                                      truejack, nperm, ri_kernel_cutoff, seed)
+    att_st = DataFrame()
+
+    else
 
     # Integrated long differences (Karim & Webb 2025, eqs. 46-47) add a covariate term to each
     # long difference. It cancels in ATT(s,t) for every ccc except "int": it is zero for "hom"
@@ -457,11 +513,6 @@ function didint(outcome::Union{AbstractString, Symbol},
     # eq. 48), then the sub-aggregates of the chosen agg and the aggregate ATT, all weighted
     # means of ATT(s,t)'s (eq. 49)
     #--------------------------------------------------------------------------------------
-
-    # Policies of the treated regions. They only enter the policy aggregations: controls do not
-    # depend on policy, so every other agg treats all treated regions as having one policy.
-    policy = (labels = Dict(s => (is_policy_agg(agg) ? region_policies[s] : DEFAULT_POLICY) for s in treated_regions),
-              pooled = combine_policies, weighting = policy_weighting)
 
     # Warn where the data leave an ATT(s,t) undetermined: under "int", the ATT(s,t)'s that
     # depend on covariates dropped from a cell's regression; under "add", rank deficiency
@@ -492,6 +543,8 @@ function didint(outcome::Union{AbstractString, Symbol},
                                           integration = integration, policy = policy)
     end
 
+    end
+
     #--------------------------------------------------------------------------------------
     # Step 7: Add the period length and the date range to the results
     #--------------------------------------------------------------------------------------
@@ -512,7 +565,7 @@ function didint(outcome::Union{AbstractString, Symbol},
         return wrapper_check(results, wrapper)
     end
     specs = (outcome = outcome, covariates = isnothing(covariates) ? String[] : String.(covariates),
-             ccc = ccc, agg = agg, weighting = weighting,
+             ccc = ccc, agg = agg, adoption = common_adoption ? "common" : "staggered", weighting = weighting,
              notyet = use_pre_controls, hc = hc, truejack = truejack, edgecase = edgecase,
              combine_policies = combine_policies, policy_weighting = policy_weighting,
              nperm = randomize ? Int(results.nperm[1]) : missing, ri_kernel_cutoff = ri_kernel_cutoff, seed = seed,
@@ -897,6 +950,20 @@ function additive_att_shifts(shift::AbstractDict, diff_df::DataFrame, weighting:
     return changes
 end
 
+function additive_warning_text(fit::CovariateFit)
+
+    # The parts of the ccc = "add" warning that do not depend on what is affected: how it
+    # opens, the list of the covariates behind a set of directions, and the likely causes
+    opening = "Under ccc = \"add\" the covariate slopes are less well determined than usual: the first-stage regression " *
+              "has rank $(fit.additive_rank[1]) where $(fit.additive_rank[2]) is expected. The covariate-adjusted means " *
+              "(the lambdas) are therefore not uniquely determined: they depend on which of the equally good " *
+              "least-squares solutions is used. "
+    involved(shifts) = join(unique(vcat([s.covariates for s in shifts]...)), ", ")
+    causes = " Likely causes: a covariate that does not vary within any region-period cell of some region or of some " *
+             "period, or covariates that are collinear within cells."
+    return (opening = opening, involved = involved, causes = causes)
+end
+
 function warn_additive_identification(fit::CovariateFit, diff_df::Union{DataFrame, Nothing} = nothing,
                                       weighting::AbstractString = "both")
 
@@ -914,13 +981,7 @@ function warn_additive_identification(fit::CovariateFit, diff_df::Union{DataFram
     # Without `diff_df` (didint_plot, which shows the lambdas themselves) the warning only says
     # that the lambdas are not uniquely determined.
     isempty(fit.lambda_shifts) && return nothing
-    opening = "Under ccc = \"add\" the covariate slopes are less well determined than usual: the first-stage regression " *
-              "has rank $(fit.additive_rank[1]) where $(fit.additive_rank[2]) is expected. The covariate-adjusted means " *
-              "(the lambdas) are therefore not uniquely determined: they depend on which of the equally good " *
-              "least-squares solutions is used. "
-    involved(shifts) = join(unique(vcat([s.covariates for s in shifts]...)), ", ")
-    causes = " Likely causes: a covariate that does not vary within any region-period cell of some region or of some " *
-             "period, or covariates that are collinear within cells."
+    opening, involved, causes = additive_warning_text(fit)
     if isnothing(diff_df)
         @warn opening * "Covariates involved: " * involved(fit.lambda_shifts) * "." * causes
         return nothing

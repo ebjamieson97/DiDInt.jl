@@ -322,9 +322,14 @@ an additional stand-in region for each treated region (see the
 
 ## Common Adoption
 
-When every treated region is treated at the same time, `didint()` is used in exactly the
-same way, and every aggregation option is available. This example keeps the two regions
-that adopted merit-aid programmes in 1998 along with the never-treated regions. A single
+When every treated region is treated at the same time, `didint()` is called in the same
+way, but the ATT comes from a single regression of the first-stage estimates on region
+effects, period effects and a treatment indicator, which compares the periods from
+treatment on with all the pre-treatment periods (see
+[Estimation Under Common Adoption](@ref)). The result is the aggregate ATT alone: there
+are no sub-aggregate ATTs, and the `agg` argument is ignored unless it is a policy
+aggregation, which gives an ATT for each policy. This example keeps the two regions that
+adopted merit-aid programmes in 1998 along with the never-treated regions. A single
 treatment time applies to every treated region.
 
 ```@example didint
@@ -340,10 +345,12 @@ result_common = didint(
     seed       = 1234,
     ccc        = "hom",
     covariates = [:male, :asian, :black],
-    agg        = "time",
     nperm      = 399
 )
 ```
+
+The `sub` and `att_st` tables of the result are empty, and `result_common.specs.adoption`
+is `"common"`.
 
 ### Trying a different CCC assumption
 
@@ -360,30 +367,30 @@ result_common_int = didint(
     seed       = 1234,
     ccc        = "int",
     covariates = [:male, :asian, :black],
-    agg        = "time",
     nperm      = 399
 );
 
-result_common_int.sub
+result_common_int.agg
 ```
 
 ---
 
 ## A Single Control Region
 
-This example compares a single treated region (region `71`, treated in 1991) against a
-single untreated control region (region `73`). With `agg = "sgt"`, an ATT is reported for
-region `71` in each period from 1991 onwards. With only one control region, the usual
-standard error of each of these ATTs cannot be computed; setting `edgecase = true`
-recovers it from the first-stage estimates instead.
+This example compares two treated regions (region `71`, treated in 1991, and region `58`,
+treated in 1993) against a single untreated control region (region `73`). With
+`agg = "sgt"`, an ATT is reported for each treated region in each period from its
+treatment time onwards. With only one control region, the usual standard error of each of
+these ATTs cannot be computed; setting `edgecase = true` recovers it from the first-stage
+estimates instead.
 
 ```@example didint
-merit_pair = filter(row -> row.state ∈ [71, 73], merit);
+merit_trio = filter(row -> row.state ∈ [58, 71, 73], merit);
 
-result_pair = didint(
-    "coll", "state", "year", merit_pair;
-    treated_regions = [71],
-    treatment_times = [1991],
+result_trio = didint(
+    "coll", "state", "year", merit_trio;
+    treated_regions = [71, 58],
+    treatment_times = [1991, 1993],
     seed       = 1234,
     ccc        = "hom",
     covariates = [:male, :asian, :black],
@@ -391,14 +398,19 @@ result_pair = didint(
     edgecase   = true
 );
 
-select(result_pair.sub, :region, :t, :att, :se)
+select(result_trio.sub, :region, :t, :att, :se)
 ```
 
 No p-value accompanies these standard errors, as the regression behind each ATT has no
-residual degrees of freedom. With one treated region and one control region there is also nothing for the jackknife to
-compute and only one alternative treatment assignment for the randomization inference, so
-`didint()` issues warnings to that effect. For more information on these standard errors,
-including a caveat for panel data, see the section
+residual degrees of freedom. With a single control region there is also nothing for the
+jackknife to compute and only five alternative treatment assignments for the randomization
+inference, so `didint()` issues warnings to that effect. For more information on these
+standard errors, including a caveat for panel data, see the section
 [Computation of Edge Case Standard Errors](@ref) on the "Details" page of the documentation site.
+
+Under common adoption the edge case only arises with one treated region, one control
+region, one period before treatment and one from treatment on: with more periods the
+single regression that gives the ATT has residual degrees of freedom, and `edgecase`
+changes nothing.
 
 See the [Functions](@ref) for function syntax and the [Under the Hood](@ref) page for more details.

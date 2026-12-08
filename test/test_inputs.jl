@@ -40,12 +40,14 @@ end
         @test both.agg_att[1] ≈ base.agg_att[1] atol = 1e-10
     end
 
-    # The estimates do not depend on edgecase either (one treated region, one control)
-    pair = filter(r -> r.region in ["s01", "s06"], panel)
+    # The estimates do not depend on edgecase either (two treated regions with different
+    # treatment times and one control, so that every ATT(s,t) has a single control)
+    trio = filter(r -> r.region in ["s01", "s03", "s06"], panel)
     for ccc in ["hom", "region", "time"]
-        run(edgecase) = input_didint(pair; treated_regions = ["s01"], treatment_times = [2004], ccc = ccc, agg = "sgt",
+        run(edgecase) = input_didint(trio; treated_regions = ["s01", "s03"], treatment_times = [2004, 2006], ccc = ccc, agg = "sgt",
                                      covariates = ["x1", "unemp"], edgecase = edgecase)
         @test run(true).att_sgt ≈ run(false).att_sgt atol = 1e-10
+        @test all(!ismissing, run(true).se_att_sgt) && all(ismissing, run(false).se_att_sgt)
     end
 
     # Region-period level data (one observation per cell): no covariate has within-cell

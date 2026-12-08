@@ -30,6 +30,51 @@ not kept as aliases. No estimate, standard error or p-value changes.
   field `specs.policy_aggregation` of the result. Its meaning is unchanged: with a policy
   aggregation, `combine_policies = true` also reports the pooled ATT across policies.
 
+### Common adoption is now a single regression
+
+When every treated region is treated at the same time (which includes a single treated
+region), `didint()` no longer treats the data as one cohort of the staggered procedure.
+The first stage is unchanged, and the ATT is the coefficient of the treatment indicator in
+one regression of the first-stage estimates on region effects, period effects and the
+treatment indicator, as in Section 5.1 of the UN-DID paper (Karim, Webb, Austin & Strumpf
+2026, "Difference-in-Differences with Unpoolable Data", eqs. 41-42). All common adoption
+results change. Staggered adoption results do not.
+
+- The regression compares the periods from treatment on with all the pre-treatment
+  periods, where the staggered procedure compares them with the period just before
+  treatment. Without weights and with every region observed in every period, the ATT is
+  the mean, over treated regions and post-treatment periods, of comparisons whose base is
+  the mean of the pre-treatment periods.
+- Under `ccc = "int"` with covariates the regression uses each region-period cell's
+  fitted outcome at covariate means of the treated regions after treatment, which keeps
+  the integration of Karim & Webb (2025, eqs. 46-47). Every other `ccc` option uses the
+  first-stage estimates themselves, as the covariate term would be absorbed by the region
+  and period effects.
+- Only the aggregate ATT is reported. There are no ATT(s,t)'s and no sub-aggregate ATTs:
+  `agg` is ignored unless it is a policy aggregation, in which case the ATT of each policy
+  comes from the same regression on that policy's treated regions and the control regions
+  (and `combine_policies = true` pools them as before). `notyet` has no effect.
+- `weighting = "none"` weights the region-period cells of the regression equally; every
+  other option weights them by their numbers of observations.
+- The HC standard error is that of the regression, the jackknife removes one region at a
+  time and re-estimates the regression, and the randomization inference re-estimates it
+  for every alternative assignment. Randomization inference needs every region to be
+  observed both before and from the treatment time.
+- `edgecase = true` only matters with one treated region, one control region, one
+  pre-treatment period and one post-treatment period, the only case in which the
+  regression has no residual degrees of freedom.
+- Output: the result has an empty `sub` table (unless a policy aggregation is used) and
+  an empty `att_st` table; `specs.adoption` is `"common"` or `"staggered"`, and under
+  common adoption `specs.agg` is `"none"` or `"policy"`. The wide table passed to the
+  Stata and R wrappers has one row with `agg_att` and its inference columns, `nperm`,
+  `period`, `start_date` and `end_date` (with a policy aggregation, the columns of
+  `agg = "policy"`).
+- `didint_plot()` does not prepare the `"conditional2"` and `"integrated2"` data under
+  common adoption (an error if they are asked for by name), as changes since the period
+  before treatment are no longer what `didint()` compares.
+- The documentation has a new section, "Estimation Under Common Adoption", on the
+  "Under the Hood" page.
+
 ## 0.11.0
 
 ### Weighting options

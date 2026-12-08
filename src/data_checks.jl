@@ -92,9 +92,8 @@ end
 function check_treated_regions(treated_regions, treatment_times)
 
     # `treated_regions` and `treatment_times` as vectors of the same length, with each region
-    # listed once. A single treatment time applies to every treated region: common adoption is
-    # the one-cohort case of the same estimator. `treated_regions` may be nothing (didint_plot
-    # does not always need it).
+    # listed once. A single treatment time applies to every treated region. `treated_regions`
+    # may be nothing (didint_plot does not always need it).
     treatment_times = !(treatment_times isa AbstractVector) ? [treatment_times] : treatment_times
     if isempty(treatment_times)
         error("'treatment_times' must have at least one entry.")

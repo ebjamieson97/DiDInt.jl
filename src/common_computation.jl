@@ -128,7 +128,7 @@ const CELL_COLUMNS = [:region_71X9yTx, :time_71X9yTx]
 
 function first_stage(data_working, ccc, covariates_to_include, hc, edgecase;
                      time_to_index = nothing, treatment_times = nothing, match_to_these_dates = nothing,
-                     treated_regions = nothing, use_pre_controls = nothing, warn = true)
+                     treated_regions = nothing, use_pre_controls = nothing, common_adoption = false, warn = true)
 
     # Estimate lambda_{s,t} for every cell under the chosen ccc (Karim & Webb 2025, eq. 45).
     # Returns
@@ -168,9 +168,12 @@ function first_stage(data_working, ccc, covariates_to_include, hc, edgecase;
     # With `edgecase`, the cells behind an ATT(s,t) with a single control (if there are any) get
     # their lambdas and the covariances of their lambdas from first_stage_edgecase, together
     # with every cell that shares slopes with them. The other cells go through the regular
-    # procedure below, which is cheaper.
-    edgecase_cells = edgecase ? find_edgecase_cells(data_working, treated_regions, treatment_times, time_to_index,
-                                                    match_to_these_dates, use_pre_controls) : nothing
+    # procedure below, which is cheaper. Under common adoption the edge case is another one
+    # (see find_edgecase_cells_common).
+    edgecase_cells = !edgecase ? nothing :
+                     common_adoption ? find_edgecase_cells_common(data_working, treated_regions) :
+                     find_edgecase_cells(data_working, treated_regions, treatment_times, time_to_index,
+                                         match_to_these_dates, use_pre_controls)
     has_edgecase = !isnothing(edgecase_cells)
     if has_edgecase
         # One row per cell of the whole data, to be filled by both procedures
@@ -684,6 +687,22 @@ function find_edgecase_cells(data_working, treated_regions, treatment_times, tim
         end
     end
     return isempty(out_regions) ? nothing : unique(DataFrame(region = out_regions, time = out_times))
+end
+
+function find_edgecase_cells_common(data_working, treated_regions)
+
+    # Under common adoption the ATT comes from one regression on region and period effects,
+    # which has residuals to build a standard error from unless it has as many coefficients
+    # as cells: one treated region, one control region, one period before treatment and one
+    # after (see two_by_two_se). With policies there is one regression per policy, each on the
+    # policy's treated regions and the controls. So the edge case can only arise when the data
+    # have two periods and a single control region; every cell is then returned. Otherwise
+    # returns nothing.
+    regions = unique(data_working.region_71X9yTx)
+    two_periods = length(unique(data_working.time_dmG5fpM)) == 2
+    one_control = length(setdiff(regions, treated_regions)) == 1
+    (two_periods && one_control) || return nothing
+    return unique(DataFrame(region = data_working.region_71X9yTx, time = data_working.time_dmG5fpM))
 end
 
 function edgecase_rows(data_working, ccc, edgecase_cells)

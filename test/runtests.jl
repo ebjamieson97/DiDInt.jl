@@ -108,6 +108,9 @@ const TEST_DATA_EC_STAG = filter(r -> r.region ∈ [_t1, _t2, EC_CONTROL], TEST_
     @testset "Batched engine, RI draws and p-values" begin
         include("test_engine.jl")
     end
+    @testset "Common adoption" begin
+        include("test_common_adoption.jl")
+    end
     @testset "snapshots" begin
         include("test_snapshots.jl")
     end

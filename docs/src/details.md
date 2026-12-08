@@ -4,7 +4,7 @@ Most pertinent details of **DiDInt.jl** can be found in the [DID-INT paper](http
 
 ## Five Step Estimation Procedure
 
-The DID-INT estimator is computed in five steps:
+Under staggered adoption, where treated regions have different treatment times, the DID-INT estimator is computed in five steps:
 
 1. The means of the outcome of interest (conditional on covariates) are computed for each period for each region (denoted as $\lambda$ in the DID-INT paper).
 2. Within region differences between these $\lambda$ values (long differences) are computed for treated regions and for their controls.
@@ -76,7 +76,7 @@ where $J$ denotes the total number of subaggregate ATTs and the weights, $w_j$, 
     The aggregate ATT is computed as the coefficient in the weighted regression of the subaggregate ATTs on a constant with weights $w_j$, which also yields its standard error. An aggregate ATT with a single subaggregate ATT reports the standard error of that subaggregate ATT. See the [Standard Errors and P-Values](@ref) section.
 
 !!! note "Common Adoption"
-    When every treated region is treated at the same time (common adoption) the procedure is exactly the same, with a single treatment cohort. $\hat{\lambda}_{s,t}$ is estimated for every period, the long differences are taken relative to the period immediately before the common treatment time, and every aggregation option is available.
+    When every treated region is treated at the same time (common adoption), Step 1 is the same and a single regression of the $\hat{\lambda}_{s,t}$ values on region effects, period effects and a treatment indicator replaces Steps 2 to 5. See [Estimation Under Common Adoption](@ref).
 
 ## Common Causal Covariates and Model Specification
 
@@ -106,7 +106,7 @@ Consequently the covariate term changes the estimates only when `ccc = "int"` is
 
 ## Aggregation
 
-In Step 4 of the [Five Step Estimation Procedure](@ref), a choice needs to be made in terms of which $\widehat{\mathrm{ATT}}(s,t)$ values should be averaged together. For example, we could average the $\widehat{\mathrm{ATT}}(s,t)$ values of the regions treated at treatment time $g$, which would yield the subaggregate ATT for $g$. Repeating this for each treatment time would give us the set of subaggregate ATTs based on `"cohort"` aggregation. Conversely, we could average the $\widehat{\mathrm{ATT}}(s,t)$ values of a particular treated region, $s^*$, in order to retrieve the subaggregate ATTs per treated region. The following table gives an overview of the aggregation groupings and the string value passed to the `agg` argument in the **DiDInt.jl** package. Every option is available for both staggered adoption and common adoption scenarios.
+In Step 4 of the [Five Step Estimation Procedure](@ref), a choice needs to be made in terms of which $\widehat{\mathrm{ATT}}(s,t)$ values should be averaged together. For example, we could average the $\widehat{\mathrm{ATT}}(s,t)$ values of the regions treated at treatment time $g$, which would yield the subaggregate ATT for $g$. Repeating this for each treatment time would give us the set of subaggregate ATTs based on `"cohort"` aggregation. Conversely, we could average the $\widehat{\mathrm{ATT}}(s,t)$ values of a particular treated region, $s^*$, in order to retrieve the subaggregate ATTs per treated region. The following table gives an overview of the aggregation groupings and the string value passed to the `agg` argument in the **DiDInt.jl** package. The groupings apply to staggered adoption: under common adoption there are no $\widehat{\mathrm{ATT}}(s,t)$ values to group, and `agg` only decides whether an ATT is reported for each policy (see [Weighting, Aggregation and Policies Under Common Adoption](@ref)).
 
 | Grouping                                                         | $\widehat{\mathrm{ATT}}(s,t)$ values averaged in each subaggregate ATT        | `agg`                |
 | :--------------------------------------------------------------- | :---------------------------------------------------------------------------- | :------------------- |
@@ -229,6 +229,128 @@ Using not-yet-treated long differences as controls is available by setting the `
 
 In order to best handle data with missing values or inconsistent time period coverage across regions, **DiDInt.jl** only computes $\widehat{\mathrm{ATT}}(s,t)$ when the treated region $s$ is observed in both period $t$ and the period immediately before its treatment time, and when at least one control region is observed in both of those periods. Control regions that are missing one of the two periods are left out of that $\widehat{\mathrm{ATT}}(s,t)$, and treated region-period pairs without any valid control are dropped. Because every subaggregate and aggregate ATT is a mean of $\widehat{\mathrm{ATT}}(s,t)$ values, each of which compares a treated region with controls in the same pair of periods, no estimate ever compares long differences taken over different periods.
 
+## Estimation Under Common Adoption
+
+In keeping with the common adoption implementation used in [UN-DID](https://arxiv.org/abs/2403.15910), and in contrast to the staggered adoption procedure used in DID-INT (and UN-DID), which compares post-treatment periods against the period immediately prior to treatment, the common adoption framework used in **DiDInt.jl** effectively pools together all the available pre-treatment periods. It applies whenever every treated region is first treated in the same period $g$, which includes the case of a single treated region. Step 1 of the [Five Step Estimation Procedure](@ref) is unchanged, and a single regression replaces Steps 2 to 5.
+
+Throughout this section $j$ indexes the regions, $\mathcal{T}$ is the set of treated regions and $\mathcal{C}$ the set of control regions, there are $P$ pre-treatment periods ($t < g$) and $K$ post-treatment periods ($t \geq g$), and the treatment indicator is $D_{j,t} = \mathbf{1}\{j \in \mathcal{T},\ t \geq g\}$.
+
+### The Second Stage Regression
+
+In the UN-DID paper (Section 5.1, equation 42), the first-stage estimates of every region and period are regressed on region effects, period effects and the treatment indicator, and the coefficient of the treatment indicator is the ATT:
+
+```math
+\hat{\lambda}_{j,t} = \alpha_j + \theta_t + \beta\, D_{j,t} + u_{j,t}, \qquad \widehat{\mathrm{ATT}} = \hat{\beta}
+```
+
+The regression is estimated by weighted least squares, each estimate being weighted by its share of the observations (equation 41 of the UN-DID paper):
+
+```math
+w_{j,t} = \frac{n_{j,t}}{\sum_{k} \sum_{\tau} n_{k,\tau}}
+```
+
+**DiDInt.jl** estimates this regression as it stands for every `ccc` option other than `"int"`, and for `"int"` when there are no covariates. Because of the integrated long differences, two-way DID-INT with covariates is a bit more involved (see [Integration Under Common Adoption](@ref)).
+
+When every region is observed in every period and the cells are weighted equally, $\hat{\beta}$ has a closed form, which shows how the pre-treatment periods are pooled:
+
+```math
+\hat{\beta} = \frac{1}{|\mathcal{T}|\,K} \sum_{s \in \mathcal{T}} \sum_{t \geq g} \left[ \left(\hat{\lambda}_{s,t} - \frac{1}{P} \sum_{q < g} \hat{\lambda}_{s,q}\right) - \frac{1}{|\mathcal{C}|} \sum_{c \in \mathcal{C}} \left(\hat{\lambda}_{c,t} - \frac{1}{P} \sum_{q < g} \hat{\lambda}_{c,q}\right) \right]
+```
+
+The term in square brackets is the $\widehat{\mathrm{ATT}}(s,t)$ of Step 3 with the mean of all the pre-treatment periods in place of the period before treatment, and $\hat{\beta}$ is the mean of those terms over the treated regions and the post-treatment periods. With a single pre-treatment period, $\hat{\beta}$ is the mean of the $\widehat{\mathrm{ATT}}(s,t)$ values of the staggered procedure.
+
+### Integration Under Common Adoption
+
+Under two-way DID-INT the first stage is one regression per region-period cell, $Y_{i,j,t} = \lambda_{j,t} + \gamma_{j,t}'\,X_{i,j,t} + \varepsilon_{i,j,t}$. Regrouping the terms of an integrated long difference of Step 2 by cell, for a region $j$ compared with the treated region $s$:
+
+```math
+\begin{aligned}
+\widehat{\Delta}_{j \to s,t}
+&= \left(\hat{\lambda}_{j,t} - \hat{\lambda}_{j,r}\right) + \left(\hat{\gamma}_{j,t} - \hat{\gamma}_{j,r}\right)'\,\overline{X}_{s,t} \\[4pt]
+&= \left(\hat{\lambda}_{j,t} + \hat{\gamma}_{j,t}'\,\overline{X}_{s,t}\right) - \left(\hat{\lambda}_{j,r} + \hat{\gamma}_{j,r}'\,\overline{X}_{s,t}\right) \\[4pt]
+&= \hat{\mu}_{j,t}\!\left(\overline{X}_{s,t}\right) - \hat{\mu}_{j,r}\!\left(\overline{X}_{s,t}\right)
+\end{aligned}
+```
+
+where
+
+```math
+\hat{\mu}_{j,t}(x) = \hat{\lambda}_{j,t} + \hat{\gamma}_{j,t}'\,x
+```
+
+is the predicted outcome of cell $(j,t)$ at the covariate values $x$. An integrated long difference is therefore the change in a region's predicted outcome between two periods, both evaluated at the covariate means of the treated region. For the treated region's own cell, $\hat{\mu}_{s,t}(\overline{X}_{s,t}) = \overline{Y}_{s,t}$, its mean outcome.
+
+With the pre-treatment periods pooled as in the closed form above, the integrated comparison for the treated region $s$ in a period $t \geq g$ is
+
+```math
+\widehat{\mathrm{ATT}}(s,t) = \left[ \hat{\mu}_{s,t}\!\left(\overline{X}_{s,t}\right) - \frac{1}{P} \sum_{q < g} \hat{\mu}_{s,q}\!\left(\overline{X}_{s,t}\right) \right] - \frac{1}{|\mathcal{C}|} \sum_{c \in \mathcal{C}} \left[ \hat{\mu}_{c,t}\!\left(\overline{X}_{s,t}\right) - \frac{1}{P} \sum_{q < g} \hat{\mu}_{c,q}\!\left(\overline{X}_{s,t}\right) \right]
+```
+
+A regression takes one outcome per cell, but these comparisons evaluate the same cell at several covariate values: a control cell is compared with every treated region, and a pre-treatment cell with every post-treatment period. Because $\hat{\mu}_{j,t}(x)$ is linear in $x$, the mean of a cell's predictions at several values of $x$ is its prediction at the mean of those values. Each cell can therefore be evaluated once, at the mean of the covariate means it is compared at. Three means of the treated regions' post-treatment covariate means are needed: that of a treated region over its post-treatment periods, that of a post-treatment period over the treated regions, and the mean of them all,
+
+```math
+\overline{X}_{s}^{\,post} = \frac{1}{K} \sum_{t \geq g} \overline{X}_{s,t}, \qquad
+\overline{X}_{\mathcal{T},t} = \frac{1}{|\mathcal{T}|} \sum_{s \in \mathcal{T}} \overline{X}_{s,t}, \qquad
+\overline{X}_{\mathcal{T}}^{\,post} = \frac{1}{|\mathcal{T}|\,K} \sum_{s \in \mathcal{T}} \sum_{t \geq g} \overline{X}_{s,t}
+```
+
+The outcome of the second stage, $\tilde{\lambda}_{j,t}$, is each cell's predicted outcome at the relevant mean:
+
+```math
+\tilde{\lambda}_{j,t} =
+\begin{cases}
+\hat{\mu}_{s,t}\!\left(\overline{X}_{s,t}\right) = \overline{Y}_{s,t} & \text{treated region } s,\ t \geq g \\[6pt]
+\hat{\mu}_{s,t}\!\left(\overline{X}_{s}^{\,post}\right) & \text{treated region } s,\ t < g \\[6pt]
+\hat{\mu}_{c,t}\!\left(\overline{X}_{\mathcal{T},t}\right) & \text{control region } c,\ t \geq g \\[6pt]
+\hat{\mu}_{c,t}\!\left(\overline{X}_{\mathcal{T}}^{\,post}\right) & \text{control region } c,\ t < g
+\end{cases}
+```
+
+and the second stage is the regression of UN-DID with $\tilde{\lambda}_{j,t}$ in place of $\hat{\lambda}_{j,t}$:
+
+```math
+\tilde{\lambda}_{j,t} = \alpha_j + \theta_t + \beta\, D_{j,t} + u_{j,t}, \qquad \widehat{\mathrm{ATT}} = \hat{\beta}
+```
+
+When every region is observed in every period and the cells are weighted equally, this $\hat{\beta}$ is exactly the mean of the integrated comparisons above:
+
+```math
+\hat{\beta} = \frac{1}{|\mathcal{T}|\,K} \sum_{s \in \mathcal{T}} \sum_{t \geq g} \widehat{\mathrm{ATT}}(s,t)
+```
+
+Every comparison is thus made at the covariate means of the treated regions after treatment, as in the integrated long differences of the DID-INT paper (equations 46 and 47). A regression of the plain $\hat{\lambda}_{j,t}$ values would instead compare every cell at $x = 0$.
+
+The other `ccc` options do not need the covariate term, for the reason given in the [Integrated Long Differences](@ref) section. Under two one-way DID-INT the coefficients of a cell are $\hat{\gamma}_{j,t} = \hat{\gamma}_{j} + \hat{\gamma}_{t}$, so evaluating every cell at any one set of covariate values $x^{*}$ gives
+
+```math
+\hat{\lambda}_{j,t} + \hat{\gamma}_{j,t}'\,x^{*} = \hat{\lambda}_{j,t} + \underbrace{\hat{\gamma}_{j}'\,x^{*}}_{\text{a region effect}} + \underbrace{\hat{\gamma}_{t}'\,x^{*}}_{\text{a period effect}}
+```
+
+The two added terms are absorbed by $\alpha_j$ and $\theta_t$, so $\hat{\beta}$ is the same for every $x^{*}$, whatever the weights, and equals the $\hat{\beta}$ of the plain $\hat{\lambda}_{j,t}$ values ($x^{*} = 0$). Homogeneous, region-varying and time-varying DID-INT are special cases, in which the coefficients have neither part or only one of them. Under two-way DID-INT the coefficients of each cell are unrestricted and nothing is absorbed.
+
+### Weighting, Aggregation and Policies Under Common Adoption
+
+Weighting: with `weighting = "none"` every cell has the same weight in the regression and the three means of covariate means are simple means, as written above. Every other option (`"both"`, `"att"` and `"diff"` are equivalent here) uses the weights $w_{j,t}$, and weights the three means by the numbers of observations $n_{s,t}$. The weighted $\hat{\beta}$ is no longer a simple mean of comparisons. When the numbers of observations are a region size times a period size ($n_{j,t} = a_j\, b_t$) it is exactly their weighted counterpart: the mean of the $\widehat{\mathrm{ATT}}(s,t)$ values weighted by $n_{s,t}$, with the pre-treatment periods weighted by $b_q$ and the control regions by $a_c$. Otherwise it is defined by the weighted regression.
+
+Aggregation: there are no $\widehat{\mathrm{ATT}}(s,t)$ values and no subaggregate ATTs, and the result is the aggregate ATT alone. The `agg` argument only decides whether an ATT is estimated per policy (any policy aggregation) or not (any other option). The `notyet` argument has no effect, as no region is treated later than another.
+
+Policies: with a policy aggregation, $\widehat{\mathrm{ATT}}_p$ is the $\hat{\beta}$ of the regression on the treated regions of policy $p$ and the control regions, the regions treated under other policies being left out (under `ccc = "int"`, the means of covariate means are then those of the treated regions of policy $p$). With `combine_policies = true` the pooled ATT is $\sum_p \omega_p\, \widehat{\mathrm{ATT}}_p$ with the weights of the [Policies](@ref) section, where `"treated_cells"` counts the post-treatment cells of the policy's treated regions.
+
+Cells without data are left out of the regression, and the means of covariate means run over the cells that exist. The ATT can be estimated as long as there are treated and control regions that are observed both before and from the treatment time.
+
+### Inference Under Common Adoption
+
+The three kinds of inference of the [Standard Errors and P-Values](@ref) section are reported for the ATT (and for each $\widehat{\mathrm{ATT}}_p$ and the pooled ATT):
+
+- The HCCME standard error is that of $\hat{\beta}$ in the second-stage regression, with the estimator chosen through `hc`, and the p-value uses a $t$-distribution with $n - k$ degrees of freedom, where $n$ is the number of region-period cells in the regression and $k$ the number of coefficients (with $S$ regions and $T$ periods, $S$ region effects, $T - 1$ period effects and $\beta$). It treats the cells as independent observations, although the cells of a region share that region's shocks; the jackknife, which the UN-DID paper proposes for this regression, removes whole regions and does not rely on that independence.
+- The jackknife removes one region at a time and re-estimates the second stage (under `ccc = "int"`, with the means of covariate means recomputed) without it. The standard error and p-value are computed from the delete-one estimates as in the [Jackknife](@ref) section, and `truejack = true` repeats Step 1 for each removal in the same way. At least two treated regions and two control regions are required, and an $\widehat{\mathrm{ATT}}_p$ requires at least two treated regions with policy $p$.
+- The randomization inference uses the alternative assignments of the [Randomization Inference](@ref) section, each of which gives the treatment (and the policies) to other regions. The second stage is re-estimated for each of them; under `ccc = "int"` the $\tilde{\lambda}_{j,t}$ values are recomputed as well, since they depend on which regions are treated, while Step 1 is not repeated. The p-values are those of that section, including the [Kernel-Smoothed P-Values](@ref). The procedure runs only if every region is observed both before and from the treatment time; otherwise the p-values are `missing`, with a warning.
+
+The regression has no residual degrees of freedom only with one treated region, one control region, one pre-treatment period and one post-treatment period. $\hat{\beta}$ is then the difference in differences of the four cells, and setting `edgecase = true` recovers its standard error as described in the section [Computation of Edge Case Standard Errors](@ref), without a p-value.
+
+!!! note "Implementation"
+    The regression has an indicator for every region and every period, but its matrix of regressors is never formed. By the Frisch-Waugh-Lovell theorem, $\hat{\beta} = \sum_{j,t} w_{j,t}\, \widetilde{D}_{j,t}\, \tilde{\lambda}_{j,t} \big/ \sum_{j,t} w_{j,t}\, \widetilde{D}_{j,t}\, D_{j,t}$, where $\widetilde{D}_{j,t}$ is what remains of the treatment indicator after its weighted projection on the region and period effects. That projection only requires solving a linear system as large as the number of periods, which keeps the jackknife and the randomization inference fast.
+
 ## Period Grid Construction & Date Matching Procedure
 
 **DiDInt.jl** can handle data at various temporal frequencies including daily, weekly, monthly, and yearly observations. The package constructs a period grid and matches observations to discrete periods on that grid.
@@ -279,6 +401,8 @@ Each treated region can only have one treatment time: listing a region twice, or
 - Randomization inference (RI) p-values, via a randomization procedure described in the [Randomization Inference](@ref) section.
 
 There are some circumstances in which the jackknife standard errors and p-values or the randomization inference p-values cannot be calculated. These situations are noted in the [Jackknife](@ref) and [Randomization Inference](@ref) sections, respectively.
+
+This section and the two that follow describe staggered adoption. Under common adoption the same three types of inference are computed from the single second-stage regression (see [Inference Under Common Adoption](@ref)).
 
 The standard errors using HCCMEs come from the following regressions:
 
@@ -486,12 +610,14 @@ where $C$ is the number of separate groups that the panel falls into, a group be
 
 In general, the heteroskedasticity-robust standard error of an $\widehat{\mathrm{ATT}}(s,t)$ is retrieved directly from the Step 3 regression. However, as noted in the [Standard Errors and P-Values](@ref) section, when the treated region has only one control region in that period the regression has two observations and two parameters, the model is saturated, and the regression-based standard error is degenerate. In such cases, the variance of the ATT can instead be recovered from the variances and covariances of the $\hat{\lambda}_{s,t}$ values, as shown in the decomposition in the aforementioned section. This is referred to as the edge case.
 
-The edge case is a property of an individual $\widehat{\mathrm{ATT}}(s,t)$, whatever the aggregation method and whether adoption is common or staggered. The edge case standard errors therefore appear in the results:
+Under staggered adoption the edge case is a property of an individual $\widehat{\mathrm{ATT}}(s,t)$, whatever the aggregation method. The edge case standard errors therefore appear in the results:
 
 - under `"sgt"` aggregation, for every $\widehat{\mathrm{ATT}}(s,t)$ with a single control region;
 - for any subaggregate ATT that consists of a single $\widehat{\mathrm{ATT}}(s,t)$ with a single control region (and for the aggregate ATT if that is the only subaggregate ATT).
 
 Subaggregate ATTs that average two or more $\widehat{\mathrm{ATT}}(s,t)$ values obtain their standard error from the spread of those values, as described in the [Standard Errors and P-Values](@ref) section, and do not involve the edge case. The jackknife and the randomization inference procedure only use point estimates and are never affected. An edge case standard error is reported without a p-value, as the saturated regression leaves no residual degrees of freedom for a $t$-distribution.
+
+Under common adoption the second-stage regression is saturated only when the data consist of one treated region, one control region, one pre-treatment period and one post-treatment period. Its coefficient is then the difference in differences of the four $\hat{\lambda}_{s,t}$ values, which is the $\widehat{\mathrm{ATT}}(s,t)$ of the decomposition, and the edge case standard error is computed in the same way. With more regions or periods the regression has residual degrees of freedom and `edgecase` changes nothing.
 
 Recovering the variance of the ATT from the variances and covariances of the $\hat{\lambda}_{s,t}$ values necessitates computing the variance-covariance matrix of the $\hat{\lambda}_{s,t}$ values, $\widehat{\mathrm{Var}}(\hat{\lambda})$. This is a more computationally expensive procedure than the standard lambda estimation procedure, so by default **DiDInt.jl** does not compute it. Computation of edge case standard errors can be toggled on by setting `edgecase = true`. When edge case computation is toggled on, the set of required $\hat{\lambda}_{s,t}$ values needed to compute ATTs is determined prior to any computations, and those involved in the saturated Step 3 regression(s) are identified. Only the necessary blocks of data are sent to the edge case computation procedure, where both the $\hat{\lambda}_{s,t}$ values and their variances/covariances are recovered. The separation of the data into blocks sent to the edge case procedure, and the rest of the data which is fed into the standard [Estimating Lambda](@ref) procedure is determined by the $(s,t)$ groups to which the implicated $\hat{\lambda}_{s,t}$ belong to as well as the specific DID-INT variation. For example, time-varying DID-INT requires that all observations in group $t$ are grouped together, so any observation belonging to a $t$ period implicated in a saturated Step 3 regression is sent to the edge case procedure. Parallel logic applies to the other DID-INT variations, however it should be noted that the edge case procedure is not an option for two one-way DID-INT as this model is always rank deficient and $\widehat{\mathrm{Var}}(\hat{\lambda})$ is not recoverable. 
 
@@ -550,6 +676,8 @@ with the variances and covariances estimated from each cell's regression. This t
 
 Below, $g_s$ is the first treated period of a treated region $s$, and $r_s = g_s - 1$ its pre-treatment period. The control regions $C_{s,t}$ of $s$ in period $t$ are the never-treated regions and, with `notyet = true`, the regions of later cohorts that are not yet treated in $t$, as in `didint()`.
 
+Under common adoption `didint()` compares the periods from treatment on with all the pre-treatment periods (see [Estimation Under Common Adoption](@ref)), not with $r_s$ alone, so the gaps in the plots of changes since the pre-treatment period would not be its estimates. The `"conditional2"` and `"integrated2"` data are therefore not prepared when every treated region has the same treatment time; the other three kinds are.
+
 ### Conditional Parallel Trends
 
 The `"conditional"` data are the $\hat{\lambda}_{s,t}$ values themselves, for every region and period, under every `ccc` option other than `"int"`:
@@ -600,7 +728,7 @@ Under `ccc = "int"` each $\widehat{ATT}(s,t)$ evaluates every cell at the treate
 
 It is computed for every treated region $s$, and for each control region of $s$. The `n` column holds $n_{j,t} + n_{j,t-1}$.
 
-These are the [Integrated Long Differences](@ref) of `didint()` under `ccc = "int"`, taken from one period to the next rather than from the pre-treatment period; in the first treated period the two coincide. The plot has one panel per treated region, which compares $\widehat{\delta}_{s \to s,t}$ with the average of $\widehat{\delta}_{c \to s,t}$ over its control regions, weighted by $n_{c,t} + n_{c,t-1}$ (or, with `controls = "separate"`, with each $\widehat{\delta}_{c \to s,t}$). If the two lines stay close to each other before treatment, integrated parallel trends may be plausible for that region. In the first treated period the gap between them is the estimate of `didint()` for that region and period, $\widehat{ATT}(s, g_s)$.
+These are the [Integrated Long Differences](@ref) of `didint()` under `ccc = "int"`, taken from one period to the next rather than from the pre-treatment period; in the first treated period the two coincide. The plot has one panel per treated region, which compares $\widehat{\delta}_{s \to s,t}$ with the average of $\widehat{\delta}_{c \to s,t}$ over its control regions, weighted by $n_{c,t} + n_{c,t-1}$ (or, with `controls = "separate"`, with each $\widehat{\delta}_{c \to s,t}$). If the two lines stay close to each other before treatment, integrated parallel trends may be plausible for that region. Under staggered adoption, the gap between them in the first treated period is the estimate of `didint()` for that region and period, $\widehat{ATT}(s, g_s)$.
 
 The `"integrated2"` data measure the same changes from the pre-treatment period:
 
@@ -636,7 +764,7 @@ where the sums run over the treated regions observed $e$ periods from treatment 
 
 ## Fast Computation of Randomization Inference and Jackknife
 
-The randomization inference procedure and the fast jackknife recompute every estimate many times: once for each alternative assignment of the treatment times, or once for each removed region. **DiDInt.jl** computes the estimates of all of these cases together. The $\hat{\lambda}_{s,t}$ values do not depend on which regions are treated, so Step 1 is done once, and every later step is a weighted mean.
+The randomization inference procedure and the fast jackknife recompute every estimate many times: once for each alternative assignment of the treatment times, or once for each removed region. **DiDInt.jl** computes the estimates of all of these cases together. The $\hat{\lambda}_{s,t}$ values do not depend on which regions are treated, so Step 1 is done once, and every later step is a weighted mean. This section describes staggered adoption; under common adoption each case is one more second-stage regression (see the implementation note of [Inference Under Common Adoption](@ref)).
 
 ### Fast Randomization Inference
 

@@ -21,7 +21,8 @@ dropped_warnings(f) = filter(w -> occursin("were dropped", w) || occursin("ccc =
 rank_warnings(f) = filter(w -> occursin("has rank", w), warnings_of(f))
 atts_affected(warning) = occursin("ATT estimates are affected", warning)
 
-# 2 regions x 2 periods with 20 observations per cell, region A treated in 2002, and
+# 2 regions x 2 periods with 20 observations per cell, region A treated in 2002 (common
+# adoption, where the ATT is the difference in differences of the four lambdas), and
 # x2 = 2 x1 + c_{s,t} with c = (0, 1, 3, -2): after demeaning within cells x2 is exactly
 # 2 x1, but the two covariates differ by constants that are not additive in region and period.
 function two_by_two_panel(; scale = 1)
@@ -38,7 +39,7 @@ function two_by_two_panel(; scale = 1)
 end
 
 two_by_two_didint(panel; kwargs...) = quiet_call() do
-    didint_table("y", "region", "year", panel; treated_regions = "A", treatment_times = 2002, agg = "sgt",
+    didint_table("y", "region", "year", panel; treated_regions = "A", treatment_times = 2002,
                  nperm = 9, seed = 1234, kwargs...)
 end
 
@@ -75,19 +76,19 @@ end
 @testset "2 x 2 example: a covariate collinear with another up to cell-specific constants" begin
     for ccc in ["hom", "region", "time", "int"]
         base = two_by_two_didint(two_by_two_panel(); ccc = ccc, covariates = ["x1", "x2"])
-        @test isfinite(base.att_sgt[1])
+        @test isfinite(base.agg_att[1])
 
         # x2 is dropped: the estimates are those with x1 alone, whatever the units of x2
-        @test base.att_sgt ≈ two_by_two_didint(two_by_two_panel(); ccc = ccc, covariates = ["x1"]).att_sgt rtol = 1e-9 atol = 1e-10
+        @test base.agg_att ≈ two_by_two_didint(two_by_two_panel(); ccc = ccc, covariates = ["x1"]).agg_att rtol = 1e-9 atol = 1e-10
         for scale in [10, 100]
             rescaled = two_by_two_didint(two_by_two_panel(scale = scale); ccc = ccc, covariates = ["x1", "x2"])
-            @test rescaled.att_sgt ≈ base.att_sgt rtol = 1e-9 atol = 1e-10
+            @test rescaled.agg_att ≈ base.agg_att rtol = 1e-9 atol = 1e-10
         end
 
         # The order of the covariates decides which one is dropped, and the estimate differs
         reversed = two_by_two_didint(two_by_two_panel(); ccc = ccc, covariates = ["x2", "x1"])
-        @test reversed.att_sgt ≈ two_by_two_didint(two_by_two_panel(); ccc = ccc, covariates = ["x2"]).att_sgt rtol = 1e-9 atol = 1e-10
-        @test abs(reversed.att_sgt[1] - base.att_sgt[1]) > 1e-3
+        @test reversed.agg_att ≈ two_by_two_didint(two_by_two_panel(); ccc = ccc, covariates = ["x2"]).agg_att rtol = 1e-9 atol = 1e-10
+        @test abs(reversed.agg_att[1] - base.agg_att[1]) > 1e-3
 
         # One warning, which names the dropped covariate
         warnings = dropped_warnings() do
@@ -101,9 +102,9 @@ end
         # The edge-case procedure uses the same covariates: same lambdas and ATT, and its
         # standard error is computed, equal to the one with x1 alone
         edge = two_by_two_didint(two_by_two_panel(); ccc = ccc, covariates = ["x1", "x2"], edgecase = true)
-        @test edge.att_sgt ≈ base.att_sgt rtol = 1e-9 atol = 1e-10
-        @test !ismissing(edge.se_att_sgt[1]) && isfinite(edge.se_att_sgt[1]) && edge.se_att_sgt[1] > 0
-        @test edge.se_att_sgt ≈ two_by_two_didint(two_by_two_panel(); ccc = ccc, covariates = ["x1"], edgecase = true).se_att_sgt rtol = 1e-8
+        @test edge.agg_att ≈ base.agg_att rtol = 1e-9 atol = 1e-10
+        @test !ismissing(edge.se_agg_att[1]) && isfinite(edge.se_agg_att[1]) && edge.se_agg_att[1] > 0
+        @test edge.se_agg_att ≈ two_by_two_didint(two_by_two_panel(); ccc = ccc, covariates = ["x1"], edgecase = true).se_agg_att rtol = 1e-8
         for scale in [1, 10, 100]
             regular, regular_fit = quiet_call(() -> first_stage_of(two_by_two_panel(scale = scale), ccc, ["x1", "x2"]))
             edgecase, edgecase_fit = quiet_call(() -> first_stage_of(two_by_two_panel(scale = scale), ccc, ["x1", "x2"]; edgecase = true))

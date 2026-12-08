@@ -78,9 +78,9 @@ end
 end
 
 @testset "Weight of an ATT(s,t) within its sub-aggregate: n_{s,t} under att/both, 1 under diff/none" begin
-    # One cohort, two treated regions with different numbers of observations per period
-    cohorts = Dict("s1" => 2004, "s2" => 2004)
-    data = small_panel(cohorts = cohorts, n_regions = 5, effect = 1.0, noise = 0.3)
+    # Two cohorts; the treated regions have different numbers of observations per period
+    cohorts = Dict("s1" => 2004, "s2" => 2004, "s3" => 2005)
+    data = small_panel(cohorts = cohorts, n_regions = 6, effect = 1.0, noise = 0.3)
     cell_n(s, yr) = count((data.region .== s) .& (data.year .== yr))
     for weighting in ["both", "att", "diff", "none"]
         sgt = quiet_didint(data, cohorts; agg = "sgt", weighting = weighting)
@@ -91,10 +91,13 @@ end
 
         # Every sub-aggregate is the u-weighted mean of its ATT(s,t)'s
         cohort = quiet_didint(data, cohorts; agg = "cohort", weighting = weighting)
-        @test cohort.att_cohort[1] ≈ sum(u .* sgt.att_sgt) / sum(u)
+        for i in 1:nrow(cohort)
+            of_cohort = sgt.gvar .== cohort.treatment_time[i]
+            @test cohort.att_cohort[i] ≈ sum(u[of_cohort] .* sgt.att_sgt[of_cohort]) / sum(u[of_cohort])
+        end
         simple = quiet_didint(data, cohorts; agg = "simple", weighting = weighting)
         for i in 1:nrow(simple)
-            in_cell = sgt.t .== simple.time[i]
+            in_cell = (sgt.gvar .== simple.gvar[i]) .& (sgt.t .== simple.time[i])
             @test simple.att_gt[i] ≈ sum(u[in_cell] .* sgt.att_sgt[in_cell]) / sum(u[in_cell])
         end
         by_region = quiet_didint(data, cohorts; agg = "region", weighting = weighting)
@@ -103,8 +106,6 @@ end
             @test by_region.att_s[i] ≈ sum(u[of_region] .* sgt.att_sgt[of_region]) / sum(u[of_region])
         end
     end
-    # The removed argument is rejected
-    @test_throws MethodError quiet_didint(data, cohorts; agg = "cohort", treated_weight = "treated")
 end
 
 @testset "Consistency: under att/both, agg_att is the same for every agg" begin
@@ -134,45 +135,38 @@ end
     end
 end
 
-@testset "Common adoption is the one-cohort case of the same estimator" begin
-    data = small_panel(cohorts = COMMON_COHORTS, effect = 1.0, noise = 0.3)
+@testset "The base period: g - 1 under staggered adoption, every pre-treatment period under common adoption" begin
+    # Staggered adoption: long differences are taken from the period before treatment, so a
+    # shock in an earlier pre-treatment period of a treated region leaves every estimate unchanged
+    data = small_panel(cohorts = STAG_COHORTS, effect = 1.0, noise = 0.3)
+    shocked = small_panel(cohorts = STAG_COHORTS, effect = 1.0, noise = 0.3, shock = (region = "s1", year = 2001, size = 5.0))
+    for agg in ["sgt", "cohort"]
+        suffix = DiDInt.SUB_AGG_SPECS[agg].suffix
+        @test quiet_didint(shocked, STAG_COHORTS; agg = agg)[!, suffix] ≈ quiet_didint(data, STAG_COHORTS; agg = agg)[!, suffix]
+    end
 
-    # Every agg runs and reports an aggregate ATT
+    # Common adoption: one regression on region and period effects, in which every
+    # pre-treatment period is part of the base. Without weights, a shock of 5 in one of the
+    # three pre-treatment periods of one of the three treated regions lowers the ATT by 5 / 9.
+    # (More tests of common adoption are in test_common_adoption.jl.)
+    data = small_panel(cohorts = COMMON_COHORTS, effect = 1.0, noise = 0.3)
+    shocked = small_panel(cohorts = COMMON_COHORTS, effect = 1.0, noise = 0.3, shock = (region = "s1", year = 2002, size = 5.0))
+    base = quiet_didint(data, COMMON_COHORTS; weighting = "none")
+    @test quiet_didint(shocked, COMMON_COHORTS; weighting = "none").agg_att[1] ≈ base.agg_att[1] - 5 / 9
+    @test abs(quiet_didint(shocked, COMMON_COHORTS).agg_att[1] - quiet_didint(data, COMMON_COHORTS).agg_att[1]) > 0.1
+
+    # Every agg gives that one regression
     for agg in SECOND_STAGE_AGGS
-        @test isfinite(quiet_didint(data, COMMON_COHORTS; agg = agg).agg_att[1])
+        @test isequal(quiet_didint(data, COMMON_COHORTS; agg = agg, weighting = "none"), base)
     end
 
     # A single treatment time is broadcast to every treated region
     treated = sort(collect(keys(COMMON_COHORTS)))
     broadcast = Base.CoreLogging.with_logger(Base.CoreLogging.NullLogger()) do
         didint_table("y", "region", "year", data; treated_regions = treated, treatment_times = 2004,
-                      agg = "simple", nperm = 19, seed = 1234)
+                      weighting = "none", nperm = 19, seed = 1234)
     end
-    @test isequal(broadcast, quiet_didint(data, COMMON_COHORTS; agg = "simple"))
-
-    # The base period is g - 1: a shock in an earlier pre period leaves every estimate unchanged
-    shocked = small_panel(cohorts = COMMON_COHORTS, effect = 1.0, noise = 0.3, shock = (region = "s1", year = 2002, size = 5.0))
-    for agg in ["sgt", "cohort"]
-        suffix = DiDInt.SUB_AGG_SPECS[agg].suffix
-        @test quiet_didint(shocked, COMMON_COHORTS; agg = agg)[!, suffix] ≈ quiet_didint(data, COMMON_COHORTS; agg = agg)[!, suffix]
-    end
-
-    # A one-cohort panel gives the same ATT(s,t)'s and ATT(g,t)'s as that cohort in a staggered panel
-    stag_data = small_panel(cohorts = STAG_COHORTS, effect = 1.0, noise = 0.3)
-    one_cohort = Dict("s1" => 2003, "s2" => 2003)
-    one_data = filter(r -> r.region ∉ ["s3", "s4"], stag_data)
-    for agg in ["sgt", "simple"]
-        suffix = DiDInt.SUB_AGG_SPECS[agg].suffix
-        full = quiet_didint(stag_data, STAG_COHORTS; agg = agg)
-        full = full[full.gvar .== Date(2003), :]
-        single = quiet_didint(one_data, one_cohort; agg = agg)
-        @test single[!, suffix] ≈ full[!, suffix]
-        @test single[!, "se_" * suffix] ≈ full[!, "se_" * suffix]
-    end
-
-    # The edge case works with two regions (one treated, one control)
-    two = filter(r -> r.region in ["s1", "s5"], data)
-    @test all(isfinite, quiet_didint(two, Dict("s1" => 2004); agg = "sgt", edgecase = true).se_att_sgt)
+    @test isequal(broadcast, base)
 end
 
 @testset "Jackknife needs at least 2 treated and 2 control regions, overall and per sub-aggregate" begin
@@ -228,8 +222,18 @@ end
     data = small_panel(cohorts = STAG_COHORTS, n_regions = 4, effect = 1.0, noise = 0.3)
     notyet = quiet_didint(data, STAG_COHORTS; agg = "sgt", notyet = true)
     @test Set(zip(notyet.region, notyet.t)) == Set((s, Date(y)) for s in ["s1", "s2"] for y in [2003, 2004])
-    early = quiet_didint(filter(r -> r.year <= 2004, data), Dict("s1" => 2003, "s2" => 2003); agg = "sgt")
+
+    # The same ATT(s,t)'s from the long differences of the data up to 2004, where s3 and s4 are
+    # never treated (didint() itself would treat that as common adoption)
+    early_data = filter(r -> r.year <= 2004, data)
+    prepared = DataFrame(region_71X9yTx = String.(early_data.region), time_71X9yTx = string.(Date.(early_data.year)),
+                         time_dmG5fpM = Date.(early_data.year), outcome_71X9yTx = Float64.(early_data.y))
+    dates = Date.(sort(unique(early_data.year)))
+    lambda_df, _, _ = DiDInt.first_stage(prepared, "int", String[], "hc1", false)
+    diff_df, _ = DiDInt.construct_diff_df(lambda_df, ["s1", "s2"], Date.([2003, 2003]), Dict(d => i for (i, d) in enumerate(dates)),
+                                          dates, false, prepared)
+    early = DiDInt.build_att_st(diff_df, "both", "hc1", nothing)
     @test notyet.region == early.region && notyet.t == early.t
-    @test notyet.att_sgt ≈ early.att_sgt atol = 1e-10
-    @test notyet.agg_att[1] ≈ early.agg_att[1] atol = 1e-10
+    @test notyet.att_sgt ≈ early.att atol = 1e-10
+    @test notyet.agg_att[1] ≈ sum(early.n_t .* early.att) / sum(early.n_t) atol = 1e-10
 end

@@ -26,7 +26,7 @@ Pkg.add("DiDInt")
 
 ## `didint()` - Estimate ATT
 
-The function `didint()` estimates the ATT while adjusting for covariates that may vary by region, time, or both. It works for both staggered and common adoption, and reports heteroskedasticity-robust and jackknife standard errors along with randomization inference p-values.
+The function `didint()` estimates the ATT while adjusting for covariates that may vary by region, time, or both. It works for both staggered and common adoption, and reports heteroskedasticity-robust and jackknife standard errors along with randomization inference p-values. Under common adoption (every treated region treated at the same time) the ATT comes from a single regression of the first-stage estimates on region effects, period effects and a treatment indicator, as in [UN-DID](https://arxiv.org/abs/2403.15910), and only the aggregate ATT (or the ATT of each policy) is reported.
 
 ```julia
 using DiDInt
@@ -158,7 +158,7 @@ plot_data.event[1:4, :]
 #    4 │ add                       -8  0.4383    0.030128    0.364579  0.51202        7
 ```
 
-The `conditional2` and `integrated2` tables hold the same comparisons as changes since the period before each treated region's treatment. The `plot_type` argument of `didint_plot()` selects the kinds of plot data to prepare, for example `plot_type = ["event", "integrated2"]`.
+The `conditional2` and `integrated2` tables hold the same comparisons as changes since the period before each treated region's treatment (they are not prepared under common adoption, where `didint()` compares with all the pre-treatment periods). The `plot_type` argument of `didint_plot()` selects the kinds of plot data to prepare, for example `plot_type = ["event", "integrated2"]`.
 
 ## Plots
 

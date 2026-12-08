@@ -159,24 +159,38 @@ const SNAPSHOT_WEIGHTINGS = ["both", "att", "diff", "none"]
 const SNAPSHOT_POLICY_AGGS = ["policy", "policy_gt", "policy_cohort", "policy_calendar", "policy_time"]
 # Policies of the synthetic staggered panel's treated regions s01..s05, in that order
 const SNAPSHOT_POLICIES = ["A", "A", "B", "B", "A"]
+# Policies of the synthetic common adoption panel's treated regions s01..s04, in that order
+const SNAPSHOT_COMMON_POLICIES = ["A", "A", "B", "B"]
 
 """
     snapshot_cases()
 
 Vector of cases, each a NamedTuple (id, file, dataset, kwargs). The main grid
-crosses every dataset with: no covariates (ccc irrelevant, run as "int") or covariates
-with ccc ∈ ("int", "hom"); every `agg`; every `weighting`; `use_pre_controls` false/true.
+crosses every staggered dataset with: no covariates (ccc irrelevant, run as "int") or
+covariates with ccc ∈ ("int", "hom"); every `agg`; every `weighting`; `use_pre_controls`
+false/true. Under common adoption `agg` and `use_pre_controls` play no role, so the common
+adoption datasets are crossed with the covariates and ccc (also "region", "time" and "add")
+and with every `weighting`.
 The "extras" file adds `truejack = true` and `edgecase = true` runs, and the
 "policies" file the policy aggregations with two policies, with and without pooling.
 """
 function snapshot_cases()
     cases = NamedTuple[]
-    for dataset in ["merit_stag", "merit_common", "synth_stag", "synth_common"]
+    for dataset in ["merit_stag", "synth_stag"]
         for (covs, ccc) in [(false, "int"), (true, "int"), (true, "hom")]
             for agg in SNAPSHOT_AGGS, weighting in SNAPSHOT_WEIGHTINGS, upc in [false, true]
                 id = join([dataset, covs ? "cov" : "nocov", "ccc=$ccc", "agg=$agg",
                            "w=$weighting", "upc=$upc"], "|")
                 kwargs = (ccc = ccc, agg = agg, weighting = weighting, use_pre_controls = upc)
+                push!(cases, (id = id, file = dataset, dataset = dataset, covariates = covs, kwargs = kwargs))
+            end
+        end
+    end
+    for dataset in ["merit_common", "synth_common"]
+        for (covs, ccc) in [(false, "int"), (true, "int"), (true, "hom"), (true, "region"), (true, "time"), (true, "add")]
+            for weighting in SNAPSHOT_WEIGHTINGS
+                id = join([dataset, covs ? "cov" : "nocov", "ccc=$ccc", "w=$weighting"], "|")
+                kwargs = (ccc = ccc, weighting = weighting)
                 push!(cases, (id = id, file = dataset, dataset = dataset, covariates = covs, kwargs = kwargs))
             end
         end
@@ -196,11 +210,29 @@ function snapshot_cases()
         push!(cases, (id = id, file = "policies", dataset = "synth_stag", covariates = covs, kwargs = kwargs))
     end
 
+    # A policy aggregation under common adoption: policy A for s01 and s02, policy B for s03
+    # and s04, each with its own regression
+    for (covs, ccc) in [(false, "int"), (true, "int"), (true, "hom")], pooling in [nothing, "equal", "treated_obs"]
+        id = join(["synth_common", covs ? "cov" : "nocov", "ccc=$ccc", "agg=policy", "w=both",
+                   isnothing(pooling) ? "nopool" : "pool=$pooling"], "|")
+        kwargs = (ccc = ccc, agg = "policy", weighting = "both", treated_policies = SNAPSHOT_COMMON_POLICIES)
+        if !isnothing(pooling)
+            kwargs = merge(kwargs, (combine_policies = true, policy_weighting = pooling))
+        end
+        push!(cases, (id = id, file = "policies", dataset = "synth_common", covariates = covs, kwargs = kwargs))
+    end
+
     # truejack: the refit jackknife path, only used for ccc ∉ ("int", "region")
     for agg in SNAPSHOT_AGGS, upc in [false, true]
         id = join(["synth_stag", "cov", "ccc=hom", "agg=$agg", "w=both", "upc=$upc", "truejack"], "|")
         kwargs = (ccc = "hom", agg = agg, weighting = "both", use_pre_controls = upc, truejack = true)
         push!(cases, (id = id, file = "extras", dataset = "synth_stag", covariates = true, kwargs = kwargs))
+    end
+
+    for weighting in ["both", "none"]
+        id = join(["synth_common", "cov", "ccc=hom", "w=$weighting", "truejack"], "|")
+        kwargs = (ccc = "hom", weighting = weighting, truejack = true)
+        push!(cases, (id = id, file = "extras", dataset = "synth_common", covariates = true, kwargs = kwargs))
     end
 
     # edgecase: two-row long-difference regressions (as in test_edgecase.jl)
@@ -209,16 +241,18 @@ function snapshot_cases()
         kwargs = (ccc = ccc, agg = agg, edgecase = true)
         push!(cases, (id = id, file = "extras", dataset = "ec_stag", covariates = true, kwargs = kwargs))
     end
-    for ccc in ["int", "hom"], dataset in ["ec_common_1t", "ec_common_2t"], agg in [dataset == "ec_common_1t" ? "cohort" : "region", "sgt"]
-        id = join([dataset, "cov", "ccc=$ccc", "agg=$agg", "w=both", "upc=false", "edgecase"], "|")
-        kwargs = (ccc = ccc, agg = agg, edgecase = true)
-        push!(cases, (id = id, file = "extras", dataset = dataset, covariates = true, kwargs = kwargs))
+    # edgecase under common adoption: one treated region, one control, two periods
+    for ccc in ["int", "hom"]
+        id = join(["ec_common_2x2", "cov", "ccc=$ccc", "w=both", "edgecase"], "|")
+        kwargs = (ccc = ccc, edgecase = true)
+        push!(cases, (id = id, file = "extras", dataset = "ec_common_2x2", covariates = true, kwargs = kwargs))
     end
     return cases
 end
 
-# Datasets used only by the "extras" edgecase cases: merit regions 88 and 71 (and 34) with
-# one control, as in test_edgecase.jl, but taken from the full merit file directly.
+# Datasets used only by the "extras" edgecase cases: merit regions 88 and 71 with one control,
+# as in test_edgecase.jl, but taken from the full merit file directly; and region 71 with that
+# control in the two years around its treatment.
 function edgecase_datasets()
     full = rename!(CSV.read(joinpath(@__DIR__, "data", "merit.csv"), DataFrame), :state => :region)
     full.region = string.(full.region)
@@ -232,12 +266,9 @@ function edgecase_datasets()
         "ec_stag" => (data = filter(r -> r.region ∈ ["88", "71", control], full), outcome = "coll",
                       treat = (treated_regions = ["88", "71"], treatment_times = [2000, 1991]),
                       covariates = covs),
-        "ec_common_1t" => (data = filter(r -> r.region ∈ ["71", control], full), outcome = "coll",
-                           treat = (treated_regions = ["71"], treatment_times = [1991]),
-                           covariates = covs),
-        "ec_common_2t" => (data = filter(r -> r.region ∈ ["71", "34", control], full), outcome = "coll",
-                           treat = (treated_regions = ["71", "34"], treatment_times = [1991, 1991]),
-                           covariates = covs),
+        "ec_common_2x2" => (data = filter(r -> r.region ∈ ["71", control] && r.year in [1990, 1991], full), outcome = "coll",
+                            treat = (treated_regions = ["71"], treatment_times = [1991]),
+                            covariates = covs),
     )
 end
 

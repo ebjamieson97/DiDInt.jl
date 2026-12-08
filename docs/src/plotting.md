@@ -51,6 +51,12 @@ The data of each plot are in the table of the same name (`plot_data.conditional`
 `plot_type` argument of `didint_plot()`, for example
 `plot_type = ["event", "integrated2"]`.
 
+When every treated region has the same treatment time (common adoption), `"conditional2"`
+and `"integrated2"` are not prepared: `didint()` then compares the periods from treatment
+on with all the pre-treatment periods, not with the pre-treatment period alone (see
+[Estimation Under Common Adoption](@ref)), so the gaps in those two plots would not be
+its estimates.
+
 ---
 
 ## Event Study Plots

@@ -362,7 +362,9 @@ end
 
     # Six regions, one treated: 5 alternatives, all enumerated. With the default ri_kernel_cutoff
     # (99) the p-value is the kernel formula applied to the estimates obtained by treating each of
-    # the other regions instead (through didint() itself).
+    # the other regions instead (through didint() itself). One treatment time is common
+    # adoption, where the estimate is the aggregate ATT of the regression on region and period
+    # effects; the draws and the p-values are those of the staggered case.
     data = small_panel(cohorts = Dict("s1" => 2004), n_regions = 6, effect = 1.0, noise = 0.6)
     for upc in [false, true]
         exact = run(data, Dict("s1" => 2004); agg = "cohort", nperm = 999, use_pre_controls = upc)
@@ -370,7 +372,6 @@ end
         placebos = [run(data, Dict("s$i" => 2004); agg = "cohort", nperm = 2, use_pre_controls = upc).agg_att[1] for i in 2:6]
         observed = exact.agg_att[1]
         @test exact.ri_pval_agg_att[1] ≈ DiDInt.ri_pvalue_kernel(placebos, observed) atol = 1e-10
-        @test exact.ri_pval_att_cohort[1] ≈ exact.ri_pval_agg_att[1] atol = 1e-10
         # Exact RI does not depend on the seed or on asking for more permutations
         other = quietly() do
             didint_table("y", "region", "year", data; treated_regions = ["s1"], treatment_times = [2004], agg = "cohort",
@@ -423,23 +424,26 @@ end
     @test run(data, common; agg = "cohort", nperm = 999, ri_kernel_cutoff = 209).ri_pval_agg_att[1] ≈
           results.ri_pval_agg_att[1] atol = 1e-12
 
-    # Every level has an RI p-value, on the grid 1/210
+    # Staggered adoption: eight regions, two treated in each of two periods, 420 arrangements
+    # and 419 alternatives, all enumerated. Every level has an RI p-value, on the grid 1/420.
+    staggered = Dict("s1" => 2004, "s2" => 2004, "s3" => 2005, "s4" => 2005)
+    data = small_panel(cohorts = staggered, n_regions = 8, effect = 1.0, noise = 0.6)
     for agg in ["cohort", "simple", "region", "sgt", "time", "calendar", "policy_cohort"]
-        results = run(data, common; agg = agg, nperm = 999)
-        @test results.nperm[1] == 209
+        results = run(data, staggered; agg = agg, nperm = 999)
+        @test results.nperm[1] == 419
         suffix = DiDInt.SUB_AGG_SPECS[agg].suffix
         top = agg == "policy_cohort" ? results.ri_pval_att_p[1] : results.ri_pval_agg_att[1]
         for p in vcat(top, results[!, "ri_pval_" * suffix])
-            @test isapprox(p * 210, round(p * 210); atol = 1e-8) && 1 / 210 <= p <= 1
+            @test isapprox(p * 420, round(p * 420); atol = 1e-8) && 1 / 420 <= p <= 1
         end
     end
 
     # The same seed gives the same results; didint() leaves the global random number stream alone
     Random.seed!(42); before = rand()
     Random.seed!(42)
-    first_run = run(data, common; agg = "sgt", nperm = 149)
+    first_run = run(data, staggered; agg = "sgt", nperm = 149)
     @test rand() == before
-    @test isequal(first_run, run(data, common; agg = "sgt", nperm = 149))
+    @test isequal(first_run, run(data, staggered; agg = "sgt", nperm = 149))
     @test !("ri_procedure" in names(first_run))
 end
 

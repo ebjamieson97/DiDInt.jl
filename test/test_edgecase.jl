@@ -30,19 +30,21 @@
             @test all(isapprox.(edge[both, sub_se], no_edge[both, sub_se]; atol = 1e-10))
         end
 
-        # Common adoption (one cohort) with one control: every ATT(s,t) is an edge case
+        # Common adoption with one control and many periods: the regression on region and period
+        # effects has residuals to build its standard error from, so edgecase changes nothing.
+        # (The edge case of common adoption, two regions and two periods, is tested in
+        # test_common_adoption.jl.)
         for treated_regions in [["71"], ["71", "34"]]
             data = filter(r -> r.region ∈ [treated_regions..., EC_CONTROL], TEST_DATA_FULL)
             edge = didint_table("coll", "region", "year", data;
                                  treated_regions = treated_regions, treatment_times = 1991, edgecase = true,
-                                 covariates = [:male, :asian, :black], ccc = ccc, agg = "sgt", nperm = 1)
+                                 covariates = [:male, :asian, :black], ccc = ccc, nperm = 1)
             no_edge = didint_table("coll", "region", "year", data;
                                     treated_regions = treated_regions, treatment_times = 1991, edgecase = false,
-                                    covariates = [:male, :asian, :black], ccc = ccc, agg = "sgt", nperm = 1)
-            @test all(x -> !ismissing(x) && isfinite(x), edge.se_att_sgt)
-            @test all(ismissing, no_edge.se_att_sgt)
-            @test all(isapprox.(edge.att_sgt, no_edge.att_sgt; atol = 1e-10))
+                                    covariates = [:male, :asian, :black], ccc = ccc, nperm = 1)
+            @test isfinite(edge.se_agg_att[1])
             @test isapprox(edge.agg_att[1], no_edge.agg_att[1]; atol = 1e-10)
+            @test isapprox(edge.se_agg_att[1], no_edge.se_agg_att[1]; rtol = 1e-8)
         end
     end
 end
