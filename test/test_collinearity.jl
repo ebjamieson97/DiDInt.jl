@@ -2,7 +2,7 @@
 # Under ccc = "hom", "region", "time" and "int", a covariate that is a linear combination of
 # covariates listed before it is dropped wherever the slopes are estimated, and the regular
 # and the edge-case procedure use the same covariates. Under "hom", "region" and "time" a
-# warning names the dropped covariates. Under "int" a warning is given only for the ATT(s,t)'s
+# warning names the dropped covariates. Under "int" a warning is given only for the ATT(r,t)'s
 # that depend on a dropped covariate. Under ccc = "add" no covariate is dropped, and a warning
 # is given if the ATTs depend on which least-squares solution of the first stage is used.
 # The panel is INTEGRATION_PANEL (see test_integration.jl): 12 regions observed 2001-2008.
@@ -23,7 +23,7 @@ atts_affected(warning) = occursin("ATT estimates are affected", warning)
 
 # 2 regions x 2 periods with 20 observations per cell, region A treated in 2002 (common
 # adoption, where the ATT is the difference in differences of the four lambdas), and
-# x2 = 2 x1 + c_{s,t} with c = (0, 1, 3, -2): after demeaning within cells x2 is exactly
+# x2 = 2 x1 + c_{r,t} with c = (0, 1, 3, -2): after demeaning within cells x2 is exactly
 # 2 x1, but the two covariates differ by constants that are not additive in region and period.
 function two_by_two_panel(; scale = 1)
     shift = Dict(("A", 2001) => 0.0, ("A", 2002) => 1.0, ("B", 2001) => 3.0, ("B", 2002) => -2.0)
@@ -58,7 +58,7 @@ function first_stage_of(panel, ccc, covariates; edgecase = false, treated_region
     return sort(lambda_df, [:region, :time]), fit
 end
 
-# Under ccc = "int": the ATT(s,t)'s that depend on a covariate dropped from a cell's regression,
+# Under ccc = "int": the ATT(r,t)'s that depend on a covariate dropped from a cell's regression,
 # as tuples (treated region, year of t, region of the cell, year of the cell, covariates)
 function dropped_effects(panel, covariates; treated_regions = INTEGRATION_TREATED, treatment_times = INPUT_TIMES)
     data = DataFrame(region_71X9yTx = String.(panel.region), time_71X9yTx = string.(Date.(panel.year)),
@@ -134,12 +134,12 @@ end
         @test result.se_agg_att[1] ≈ se_agg_att rtol = 1e-9
         # No covariate is dropped as collinear, and "add" finds no rank deficiency beyond the
         # expected one. Under "int" one cell cannot use x2, which is binary and takes a single
-        # value there, and the ATT(s,t)'s that use that cell are reported.
+        # value there, and the ATT(r,t)'s that use that cell are reported.
         warnings = filter(w -> occursin("were dropped", w) || occursin("ccc = \"int\"", w) || occursin("has rank", w), warnings_of(call))
         if ccc == "int"
             @test length(warnings) == 1
             # x2 does not vary in that cell: only that reason is given, without the sentence on order
-            @test occursin("6 ATT(s,t) estimates rest on the assumption", warnings[1])
+            @test occursin("6 ATT(r,t) estimates rest on the assumption", warnings[1])
             @test occursin("certain region-period cells: x2.", warnings[1]) && !occursin("x1", warnings[1])
             @test occursin("These covariates do not vary within those cells, so", warnings[1])
             @test !occursin("collinear", warnings[1]) && !occursin("order", warnings[1])
@@ -185,14 +185,14 @@ end
     @test all(slopes == unchanged_fit.slopes[key] for (key, slopes) in fit.slopes if key != cell)
     _, fit_reversed = quiet_call(() -> first_stage_of(large, "int", ["x2", "x1"]))
     @test fit_reversed.slopes[cell][1] != 0 && fit_reversed.slopes[cell][2] == 0
-    # The first stage itself does not warn. The ATT(s,t)'s that depend on the dropped covariate
+    # The first stage itself does not warn. The ATT(r,t)'s that depend on the dropped covariate
     # are those that use the cell: s06 is a control, in period 2005 for the 2004 cohort and in
     # the base period 2005 of the 2006 cohort
     @test isempty(warnings_of(() -> first_stage_of(large, "int", ["x1", "x2"])))
     in_cell_effects(effects) = filter(e -> (e[3], e[4]) == ("s06", 2005), effects)
     effects = in_cell_effects(dropped_effects(large, ["x1", "x2"]))
     @test Set((e[1], e[2]) for e in effects) ==
-          Set(vcat([(s, 2005) for s in ["s01", "s02"]], [(s, yr) for s in ["s03", "s04"] for yr in 2006:2008]))
+          Set(vcat([(r, 2005) for r in ["s01", "s02"]], [(r, yr) for r in ["s03", "s04"] for yr in 2006:2008]))
     @test all(e -> e[5] == ["x2"], effects)
     @test all(e -> e[5] == ["x1"], in_cell_effects(dropped_effects(large, ["x2", "x1"])))
     @test isempty(in_cell_effects(dropped_effects(INTEGRATION_PANEL, ["x1", "x2"])))
@@ -248,7 +248,7 @@ end
         @test isempty(dropped_warnings(call))
     end
     # Under "int" every cell other than the treated one is evaluated at the treated cell's
-    # covariate means, where unemp takes another value: the ATT(s,t)'s depend on it
+    # covariate means, where unemp takes another value: the ATT(r,t)'s depend on it
     effects = dropped_effects(panel, ["x1", "unemp", "x2"])
     @test any(e -> "unemp" in e[5], effects)
     @test !any(e -> "x1" in e[5], effects)
@@ -263,7 +263,7 @@ end
     @test DiDInt.prune_covariate_columns(hcat(X[:, 1], X[:, 1] .+ 1e-9 .* X[:, 4])) == ([1], [2])
 end
 
-@testset "ccc = int: a warning only when a dropped covariate changes an ATT(s,t)" begin
+@testset "ccc = int: a warning only when a dropped covariate changes an ATT(r,t)" begin
     # A cell's slopes are evaluated at the covariate means of the treated cell. A covariate
     # dropped from the cell's regression matters only if those means lie outside what the
     # cell's own data determine. x1 varies in every cell; z is added to it.
@@ -271,23 +271,23 @@ end
         didint("y", "region", "year", panel; treated_regions = INTEGRATION_TREATED, treatment_times = INPUT_TIMES, ccc = "int",
                covariates = covariates, nperm = 9, seed = 1234)
     end)
-    n_att = nrow(input_didint(; ccc = "int", agg = "sgt", covariates = ["x1"]))
-    region_number(s) = parse(Int, s[2:end])
+    n_att = nrow(input_didint(; ccc = "int", agg = "rgt", covariates = ["x1"]))
+    region_number(r) = parse(Int, r[2:end])
 
     # No covariate is dropped: no warning
     @test isempty(dropped_effects(INTEGRATION_PANEL, ["x1"]))
     @test isempty(int_warnings(INTEGRATION_PANEL, ["x1"]))
 
     # A covariate that is constant in every cell and equal to the treated cell's mean everywhere:
-    # dropped in every cell, but no ATT(s,t) depends on it
+    # dropped in every cell, but no ATT(r,t) depends on it
     same = copy(INTEGRATION_PANEL)
     same.z .= 4.0
     @test isempty(dropped_effects(same, ["x1", "z"]))
     @test isempty(int_warnings(same, ["x1", "z"]))
-    @test input_didint(same; ccc = "int", agg = "sgt", covariates = ["x1", "z"]).att_sgt ≈
-          input_didint(; ccc = "int", agg = "sgt", covariates = ["x1"]).att_sgt rtol = 1e-10 atol = 1e-12
+    @test input_didint(same; ccc = "int", agg = "rgt", covariates = ["x1", "z"]).att_rgt ≈
+          input_didint(; ccc = "int", agg = "rgt", covariates = ["x1"]).att_rgt rtol = 1e-10 atol = 1e-12
 
-    # ... and one that takes a different value in every cell: every ATT(s,t) depends on it
+    # ... and one that takes a different value in every cell: every ATT(r,t) depends on it
     differ = copy(INTEGRATION_PANEL)
     differ.z = Float64.(differ.year .- 2000) .+ region_number.(differ.region)
     effects = dropped_effects(differ, ["x1", "z"])
@@ -297,7 +297,7 @@ end
     @test !any(e -> (e[1], e[2]) == (e[3], e[4]), effects)
     warnings = int_warnings(differ, ["x1", "z"])
     @test length(warnings) == 1
-    @test occursin("$n_att ATT(s,t) estimates rest on the assumption", warnings[1])
+    @test occursin("$n_att ATT(r,t) estimates rest on the assumption", warnings[1])
     @test occursin("cells: z.", warnings[1]) && occursin("do not vary within those cells, so", warnings[1]) && !occursin("x1", warnings[1])
 
     # A covariate that only depends on the period: the cells of period t share the treated
@@ -320,14 +320,14 @@ end
     # Collinear within every cell, but with a constant that differs from cell to cell: the
     # relation does not hold at the treated cell's means, and the covariate listed last is named
     breaks = copy(INTEGRATION_PANEL)
-    breaks.z = 2 .* breaks.x1 .+ [sin(yr + 3 * region_number(s)) for (s, yr) in zip(breaks.region, breaks.year)]
+    breaks.z = 2 .* breaks.x1 .+ [sin(yr + 3 * region_number(r)) for (r, yr) in zip(breaks.region, breaks.year)]
     effects = dropped_effects(breaks, ["x1", "z"])
     @test length(unique((e[1], e[2]) for e in effects)) == n_att
     @test all(e -> e[5] == ["z"], effects)
     @test all(e -> e[5] == ["x1"], dropped_effects(breaks, ["z", "x1"]))
     warnings = int_warnings(breaks, ["x1", "z"])
     @test length(warnings) == 1
-    @test occursin("$n_att ATT(s,t) estimates rest on the assumption", warnings[1])
+    @test occursin("$n_att ATT(r,t) estimates rest on the assumption", warnings[1])
     @test occursin("cells: z.", warnings[1]) && occursin("are collinear with other covariates within those cells", warnings[1])
     @test occursin("order in which they are entered in 'covariates'", warnings[1])
     # With both reasons (x2 does not vary in one cell of the panel), both are given and the
@@ -350,12 +350,12 @@ end
 @testset "ccc = add: rank deficiency beyond the split between regions and periods" begin
     add_call(panel, covariates) = () -> didint("y", "region", "year", panel; treated_regions = INTEGRATION_TREATED, treatment_times = INPUT_TIMES,
                                                ccc = "add", covariates = covariates, nperm = 9, seed = 1234)
-    add_att(panel, covariates) = input_didint(panel; ccc = "add", agg = "sgt", covariates = covariates).att_sgt
+    add_att(panel, covariates) = input_didint(panel; ccc = "add", agg = "rgt", covariates = covariates).att_rgt
     # A covariate that varies within every cell and is not related to x1
     noise = [2 * sin(12.9898 * i) for i in 1:nrow(INTEGRATION_PANEL)]
     with_z(z) = (panel = copy(INTEGRATION_PANEL); panel.z = Float64.(z); panel)
 
-    # The ATT(s,t)'s of another least-squares solution of the first stage: the package's
+    # The ATT(r,t)'s of another least-squares solution of the first stage: the package's
     # solution with `move[region]` added to the slopes of that region. The move must leave every
     # fitted value unchanged (checked here), so both solutions fit equally well.
     function att_of_moved_solution(panel, covariates, move = Dict{String, Vector{Float64}}())
@@ -380,7 +380,7 @@ end
         dates = sort(unique(data.time_dmG5fpM))
         diff_df, _ = DiDInt.construct_diff_df(lambda_df, INTEGRATION_TREATED, Date.(INPUT_TIMES),
                                               Dict(d => i for (i, d) in enumerate(dates)), dates, false, data)
-        return Float64.(DiDInt.build_att_st(diff_df, "both", "hc1", nothing).att)
+        return Float64.(DiDInt.build_att_rt(diff_df, "both", "hc1", nothing).att)
     end
     # Without a move it is the package's estimate
     @test att_of_moved_solution(INTEGRATION_PANEL, ["x1", "x2"]) ≈ add_att(INTEGRATION_PANEL, ["x1", "x2"]) rtol = 1e-8 atol = 1e-10
@@ -394,7 +394,7 @@ end
     # same amount, which cancels in its long differences: the lambdas are not unique, the ATTs
     # are, and nothing is said. This holds for a treated region and for a control region.
     for region in ["s01", "s07"]
-        flat = with_z([s == region ? 5.0 : z for (s, z) in zip(INTEGRATION_PANEL.region, noise)])
+        flat = with_z([r == region ? 5.0 : z for (r, z) in zip(INTEGRATION_PANEL.region, noise)])
         _, flat_fit = quiet_call(() -> first_stage_of(flat, "add", ["x1", "z"]))
         @test !isempty(flat_fit.lambda_shifts)
         @test isempty(rank_warnings(add_call(flat, ["x1", "z"])))
@@ -405,8 +405,8 @@ end
 
     # A covariate that is constant within each cell of one region but changes over time: the
     # lambdas of that region shift by different amounts, and the ATTs depend on the solution.
-    # For a control region, every ATT(s,t) that uses it is affected.
-    moving = with_z([s == "s07" ? Float64(yr - 2000)^2 : z for (s, yr, z) in zip(INTEGRATION_PANEL.region, INTEGRATION_PANEL.year, noise)])
+    # For a control region, every ATT(r,t) that uses it is affected.
+    moving = with_z([r == "s07" ? Float64(yr - 2000)^2 : z for (r, yr, z) in zip(INTEGRATION_PANEL.region, INTEGRATION_PANEL.year, noise)])
     warnings = rank_warnings(add_call(moving, ["x1", "z"]))
     @test length(warnings) == 1
     @test atts_affected(warnings[1])
@@ -438,7 +438,7 @@ end
     @test add_att(large_mean, ["x1", "z"]) ≈ add_att(INTEGRATION_PANEL, ["x1"]) rtol = 1e-7 atol = 1e-9
     reordered = large_mean[[isodd(i) ? (i + 1) ÷ 2 : nrow(large_mean) - i ÷ 2 + 1 for i in 1:nrow(large_mean)], :]
     @test add_att(reordered, ["x1", "z"]) ≈ add_att(large_mean, ["x1", "z"]) rtol = 1e-7 atol = 1e-9
-    cell_constants = with_z(2 .* INTEGRATION_PANEL.x1 .+ [sin(yr + 3 * parse(Int, s[2:end])) for (s, yr) in zip(INTEGRATION_PANEL.region, INTEGRATION_PANEL.year)])
+    cell_constants = with_z(2 .* INTEGRATION_PANEL.x1 .+ [sin(yr + 3 * parse(Int, r[2:end])) for (r, yr) in zip(INTEGRATION_PANEL.region, INTEGRATION_PANEL.year)])
     warnings = rank_warnings(add_call(cell_constants, ["x1", "z"]))
     @test length(warnings) == 1 && atts_affected(warnings[1])
     @test maximum(abs, att_of_moved_solution(cell_constants, ["x1", "z"], Dict("s07" => [-2.0, 1.0])) .- add_att(cell_constants, ["x1", "z"])) > 1e-3
@@ -455,7 +455,7 @@ end
     warnings = rank_warnings(plot_call(cell_level))
     @test length(warnings) == 1 && occursin("not uniquely determined", warnings[1])
 
-    # The change in the ATT(s,t)'s when the lambdas move: a shift that is the same in every
+    # The change in the ATT(r,t)'s when the lambdas move: a shift that is the same in every
     # period of a region cancels, and a shift of a control's lambda in period t moves the ATTs
     # of that period by its share of the control weights
     lambda_df, fit = quiet_call(() -> first_stage_of(INTEGRATION_PANEL, "add", ["x1"]; treated_regions = INTEGRATION_TREATED,
@@ -471,8 +471,8 @@ end
     changes = DiDInt.additive_att_shifts(one_cell, diff_df, "none")
     treated_rows = diff_df[diff_df.treat .== 1, :]
     n_controls = length(setdiff(unique(INTEGRATION_PANEL.region), INTEGRATION_TREATED))
-    # s07 is a control: period 2006 is t for the ATT(s,2006)'s and the base period of the 2007 cohort
-    expected = [row.t == Date(2006) ? -1 / n_controls : row.r1 == Date(2006) ? 1 / n_controls : 0.0 for row in eachrow(treated_rows)]
+    # s07 is a control: period 2006 is t for the ATT(r,2006)'s and the base period of the 2007 cohort
+    expected = [row.t == Date(2006) ? -1 / n_controls : row.g1 == Date(2006) ? 1 / n_controls : 0.0 for row in eachrow(treated_rows)]
     @test changes ≈ expected atol = 1e-12
 
     # The null space read from the sparse QR decomposition: Z N = 0, with as many columns as
@@ -488,7 +488,7 @@ end
     @test DiDInt.count_panel_components(["A", "A", "B", "B"], ["1", "2", "1", "2"]) == 1
     @test DiDInt.count_panel_components(["A", "A", "B", "C", "C"], ["1", "2", "2", "3", "4"]) == 2
     @test DiDInt.count_panel_components(["A", "B", "C"], ["1", "2", "3"]) == 3
-    split_panel = filter(r -> (r.region <= "s06") == (r.year <= 2004), INTEGRATION_PANEL)
+    split_panel = filter(row -> (row.region <= "s06") == (row.year <= 2004), INTEGRATION_PANEL)
     @test isempty(rank_warnings(() -> first_stage_of(split_panel, "add", ["x1", "x2"])))
     _, split_fit = quiet_call(() -> first_stage_of(split_panel, "add", ["x1", "x2"]))
     @test isempty(split_fit.lambda_shifts)

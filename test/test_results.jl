@@ -16,7 +16,7 @@ const RESULT_COLUMNS = ["att" => "", "se" => "se_", "pval" => "pval_", "jknife_s
                         "jknife_pval" => "jknifepval_", "ri_pval" => "ri_pval_"]
 
 @testset "didint() returns a DiDIntResult whose tables match the wide table" begin
-    for agg in ["cohort", "simple", "region", "sgt", "time", "calendar"], weighting in ["both", "none"]
+    for agg in ["cohort", "simple", "region", "rgt", "time", "calendar"], weighting in ["both", "none"]
         result = result_didint(agg = agg, weighting = weighting, covariates = ["x1", "x2"])
         @test result isa DiDIntResult
         table = result.table
@@ -36,10 +36,10 @@ const RESULT_COLUMNS = ["att" => "", "se" => "se_", "pval" => "pval_", "jknife_s
         @test weighting == "both" ? result.sub.weight ≈ table.weights : all(ismissing, result.sub.weight)
 
         # The ATT of each treated region and period, and the specification
-        @test names(result.att_st) == ["region", "gvar", "t", "r1", "periods_post_treat", "att", "se", "pval", "n_t", "n", "n_controls"]
-        @test Set(result.att_st.region) == Set(POLICY_TREATED)
-        if agg == "sgt"
-            @test result.att_st.att ≈ result.sub.att
+        @test names(result.att_rt) == ["region", "gvar", "t", "g1", "periods_post_treat", "att", "se", "pval", "n_t", "n", "n_controls"]
+        @test Set(result.att_rt.region) == Set(POLICY_TREATED)
+        if agg == "rgt"
+            @test result.att_rt.att ≈ result.sub.att
         end
         @test result.specs.agg == agg && result.specs.ccc == "int" && result.specs.weighting == weighting
         @test result.specs.covariates == ["x1", "x2"] && result.specs.nperm == 29 && result.specs.seed == 1234
@@ -58,7 +58,7 @@ end
         for (column, prefix) in RESULT_COLUMNS
             @test same_column(result.agg[!, column], table[first_rows, prefix * "att_p"])
         end
-        @test "policy" in names(result.att_st) && first(names(result.sub)) == "policy"
+        @test "policy" in names(result.att_rt) && first(names(result.sub)) == "policy"
 
         # With pooling: the pooled ATT first, and each policy's weight in it
         pooled = result_didint(agg = agg, treated_policies = POLICY_LABELS, combine_policies = true, policy_weighting = "treated_obs")
@@ -92,7 +92,7 @@ end
     @test coefnames(result) == ["Aggregate ATT"]
     @test coefnames(result; level = :sub) == ["2004-01-01", "2006-01-01", "2007-01-01"]
     @test coefnames(result_didint(agg = "time"); level = :sub)[1:2] == ["0", "1"]
-    @test coefnames(result_didint(agg = "sgt"); level = :sub)[1] == "s01; 2004-01-01; 2004-01-01"
+    @test coefnames(result_didint(agg = "rgt"); level = :sub)[1] == "s01; 2004-01-01; 2004-01-01"
     @test_throws r"level" coef(result; level = :all)
     @test_throws r"type" stderror(result; type = :bootstrap)
 
@@ -129,12 +129,12 @@ end
     # Long tables of sub-aggregates are cut off, with a pointer to the full table
     merit_result = Base.CoreLogging.with_logger(Base.CoreLogging.NullLogger()) do
         DiDInt.didint("coll", "region", "year", TEST_DATA; treated_regions = TREATED_REGIONS, treatment_times = TREATED_TIMES,
-                      agg = "sgt", nperm = 9, seed = 1234)
+                      agg = "rgt", nperm = 9, seed = 1234)
     end
     n_sub = nrow(merit_result.sub)
     @test n_sub > 20
     @test occursin("... and $(n_sub - 20) more; see the `sub` field", sprint(show, MIME("text/plain"), merit_result))
-    @test !occursin("more; see the `sub` field", sprint(show, MIME("text/plain"), result_didint(agg = "sgt")))
+    @test !occursin("more; see the `sub` field", sprint(show, MIME("text/plain"), result_didint(agg = "rgt")))
 
     # Policy aggregations
     pooled = sprint(show, MIME("text/plain"), result_didint(agg = "policy", treated_policies = POLICY_LABELS, combine_policies = true))

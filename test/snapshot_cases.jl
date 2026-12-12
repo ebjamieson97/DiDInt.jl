@@ -32,19 +32,19 @@ mutable struct SplitMix64
     state::UInt64
 end
 
-function next_u64!(r::SplitMix64)
-    r.state += 0x9e3779b97f4a7c15
-    z = r.state
+function next_u64!(gen::SplitMix64)
+    gen.state += 0x9e3779b97f4a7c15
+    z = gen.state
     z = (z ⊻ (z >> 30)) * 0xbf58476d1ce4e5b9
     z = (z ⊻ (z >> 27)) * 0x94d049bb133111eb
     return z ⊻ (z >> 31)
 end
 
 # Uniform on [0, 1) from the top 53 bits
-unif!(r::SplitMix64) = (next_u64!(r) >> 11) * 2.0^-53
+unif!(gen::SplitMix64) = (next_u64!(gen) >> 11) * 2.0^-53
 
 # Standard normal via Box-Muller (1 - u keeps the log argument in (0, 1])
-normal!(r::SplitMix64) = sqrt(-2 * log(1 - unif!(r))) * cos(2π * unif!(r))
+normal!(gen::SplitMix64) = sqrt(-2 * log(1 - unif!(gen))) * cos(2π * unif!(gen))
 
 # ── Synthetic panel generator ─────────────────────────────────────────────────────────
 
@@ -54,7 +54,7 @@ normal!(r::SplitMix64) = sqrt(-2 * log(1 - unif!(r))) * cos(2π * unif!(r))
 Individual-level panel with `n_regions` regions (labelled "s01", "s02", ...) observed in
 every year of `years`. `cohorts` maps a region label to its treatment year; all other
 regions are never treated. Features:
-- cell sizes n_{s,t} that vary by region and period,
+- cell sizes n_{r,t} that vary by region and period,
 - region and year fixed effects plus a region-by-period shock (region-level noise),
 - covariates `x1` (continuous) and `x2` (binary) whose distributions drift over time at
   region-specific rates, with a time-varying coefficient on `x1` so `ccc` matters,
@@ -64,22 +64,22 @@ function make_synthetic_panel(; n_regions::Int, years::AbstractVector{Int},
                               cohorts::Dict{String, Int}, seed::Integer)
     rng = SplitMix64(UInt64(seed))
     region_col = String[]; year_col = Int[]; y_col = Float64[]; x1_col = Float64[]; x2_col = Float64[]
-    for s in 1:n_regions
-        label = "s" * lpad(string(s), 2, '0')
-        alpha_s = 0.5 * normal!(rng)
-        x1_drift = 0.15 * ((s % 4) - 1.5) / 1.5
-        x2_drift = 0.04 * (s % 3)
+    for r in 1:n_regions
+        label = "s" * lpad(string(r), 2, '0')
+        alpha_r = 0.5 * normal!(rng)
+        x1_drift = 0.15 * ((r % 4) - 1.5) / 1.5
+        x2_drift = 0.04 * (r % 3)
         g = get(cohorts, label, nothing)
         for (k, yr) in enumerate(years)
-            n_st = 6 + mod(3 * s + 5 * k, 11) + floor(Int, 8 * unif!(rng))
-            shock_st = 0.05 * normal!(rng)
+            n_rt = 6 + mod(3 * r + 5 * k, 11) + floor(Int, 8 * unif!(rng))
+            shock_rt = 0.05 * normal!(rng)
             beta_t = 0.1 * k
             effect = (isnothing(g) || yr < g) ? 0.0 : 0.2 + 0.1 * (yr - g)
             p_x2 = clamp(0.3 + x2_drift * (k - 1), 0.05, 0.95)
-            for _ in 1:n_st
-                x1 = 0.2 * s / n_regions + x1_drift * (k - 1) + normal!(rng)
+            for _ in 1:n_rt
+                x1 = 0.2 * r / n_regions + x1_drift * (k - 1) + normal!(rng)
                 x2 = unif!(rng) < p_x2 ? 1.0 : 0.0
-                y = alpha_s + beta_t + (0.5 + 0.1 * k) * x1 + 0.3 * x2 + effect + shock_st + 0.5 * normal!(rng)
+                y = alpha_r + beta_t + (0.5 + 0.1 * k) * x1 + 0.3 * x2 + effect + shock_rt + 0.5 * normal!(rng)
                 push!(region_col, label); push!(year_col, yr); push!(y_col, y)
                 push!(x1_col, x1); push!(x2_col, x2)
             end
@@ -143,18 +143,18 @@ function snapshot_datasets()
                            covariates = [:male, :asian, :black]),
         "synth_stag" => (data = synth_stag, outcome = "y",
                          treat = (treated_regions = stag_regions,
-                                  treatment_times = [SYNTH_STAG_COHORTS[s] for s in stag_regions]),
+                                  treatment_times = [SYNTH_STAG_COHORTS[r] for r in stag_regions]),
                          covariates = [:x1, :x2]),
         "synth_common" => (data = synth_common, outcome = "y",
                            treat = (treated_regions = common_regions,
-                                    treatment_times = [SYNTH_COMMON_COHORTS[s] for s in common_regions]),
+                                    treatment_times = [SYNTH_COMMON_COHORTS[r] for r in common_regions]),
                            covariates = [:x1, :x2]),
     )
 end
 
 # ── Case grid ─────────────────────────────────────────────────────────────────────────
 
-const SNAPSHOT_AGGS = ["cohort", "simple", "region", "sgt", "time", "calendar"]
+const SNAPSHOT_AGGS = ["cohort", "simple", "region", "rgt", "time", "calendar"]
 const SNAPSHOT_WEIGHTINGS = ["both", "att", "diff", "none"]
 const SNAPSHOT_POLICY_AGGS = ["policy", "policy_gt", "policy_cohort", "policy_calendar", "policy_time"]
 # Policies of the synthetic staggered panel's treated regions s01..s05, in that order
@@ -263,10 +263,10 @@ function edgecase_datasets()
     control = "11"
     covs = [:male, :asian, :black]
     return Dict(
-        "ec_stag" => (data = filter(r -> r.region ∈ ["88", "71", control], full), outcome = "coll",
+        "ec_stag" => (data = filter(row -> row.region ∈ ["88", "71", control], full), outcome = "coll",
                       treat = (treated_regions = ["88", "71"], treatment_times = [2000, 1991]),
                       covariates = covs),
-        "ec_common_2x2" => (data = filter(r -> r.region ∈ ["71", control] && r.year in [1990, 1991], full), outcome = "coll",
+        "ec_common_2x2" => (data = filter(row -> row.region ∈ ["71", control] && row.year in [1990, 1991], full), outcome = "coll",
                             treat = (treated_regions = ["71"], treatment_times = [1991]),
                             covariates = covs),
     )
@@ -366,12 +366,12 @@ function compare_snapshot(expected::AbstractDataFrame, actual::AbstractDataFrame
     exp_rows != act_rows && push!(problems, "expected $exp_rows rows, got $act_rows")
     !isempty(problems) && return problems
 
-    act_lookup = Dict((r.row, r.column) => r.value for r in eachrow(actual))
-    for r in eachrow(expected)
-        !compare_ri && is_ri_column(r.column) && continue
-        got = act_lookup[(r.row, r.column)]
-        if !snapshot_values_match(r.value, got)
-            push!(problems, "row $(r.row), $(r.column): expected $(r.value), got $got")
+    act_lookup = Dict((row.row, row.column) => row.value for row in eachrow(actual))
+    for row in eachrow(expected)
+        !compare_ri && is_ri_column(row.column) && continue
+        got = act_lookup[(row.row, row.column)]
+        if !snapshot_values_match(row.value, got)
+            push!(problems, "row $(row.row), $(row.column): expected $(row.value), got $got")
         end
     end
     return problems

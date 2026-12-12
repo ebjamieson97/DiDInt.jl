@@ -42,13 +42,13 @@ end
     @test !isnothing(result)
 end
 
-@testset "Agg check staggered - sgt" begin
+@testset "Agg check staggered - rgt" begin
     result = DiDInt.didint("coll", "region", "year", TEST_DATA,
                            treatment_times = TREATED_TIMES,
                            treated_regions = TREATED_REGIONS, 
                            seed = 1234,  ccc = "add",
                            covariates = [:male, :asian, :black],
-                           agg = "sgt", nperm = 399)
+                           agg = "rgt", nperm = 399)
     @test !isnothing(result)
 end
 
@@ -173,13 +173,13 @@ end
     @test !isnothing(result)
 end
 
-@testset "truejack check staggered - sgt" begin
+@testset "truejack check staggered - rgt" begin
     result = DiDInt.didint("coll", "region", "year", TEST_DATA,
                            treatment_times = TREATED_TIMES,
                            treated_regions = TREATED_REGIONS, 
                            seed = 1234,  ccc = "add",
                            covariates = [:male, :asian, :black],
-                           agg = "sgt", nperm = 399, truejack = true,
+                           agg = "rgt", nperm = 399, truejack = true,
                            notyet = true)
     @test !isnothing(result)
 end
@@ -240,7 +240,7 @@ end
     run(covariates) = Base.CoreLogging.with_logger(Base.CoreLogging.NullLogger()) do
         DiDInt.didint("y", "region", "year", panel; treated_regions = ["s01", "s02", "s03", "s04", "s05"],
                       treatment_times = [2004, 2004, 2006, 2006, 2007], covariates = covariates,
-                      ccc = "int", agg = "sgt", nperm = 9, seed = 1234)
+                      ccc = "int", agg = "rgt", nperm = 9, seed = 1234)
     end
     # "male" is the reference category (first seen), so the dummy is 1 for "female", i.e. x2
     @test run(["x1", "sex"]).sub.att ≈ run(["x1", "x2"]).sub.att atol = 1e-10

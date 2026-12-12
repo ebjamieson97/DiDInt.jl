@@ -46,8 +46,8 @@ end
 @testset "pvar and treated_policies give the same results; policies do not change other aggregations" begin
     panel = copy(POLICY_PANEL)
     label_of = Dict(zip(POLICY_TREATED, POLICY_LABELS))
-    panel.policy_string = [get(label_of, s, "") for s in panel.region]              # "" for never-treated regions
-    panel.policy_number = [get(Dict("A" => 1, "B" => 2), get(label_of, s, ""), 0) for s in panel.region]   # 0 for never-treated
+    panel.policy_string = [get(label_of, r, "") for r in panel.region]              # "" for never-treated regions
+    panel.policy_number = [get(Dict("A" => 1, "B" => 2), get(label_of, r, ""), 0) for r in panel.region]   # 0 for never-treated
     by_vector = policy_didint(agg = "policy_cohort", treated_policies = POLICY_LABELS)
     by_column = policy_didint(data = panel, agg = "policy_cohort", pvar = "policy_string")
     @test isequal(by_vector, by_column)
@@ -57,8 +57,8 @@ end
 
     # Controls do not depend on policy, so a non-policy aggregation ignores the policies
     for upc in [false, true]
-        @test isequal(policy_didint(agg = "sgt", treated_policies = POLICY_LABELS, use_pre_controls = upc),
-                      policy_didint(agg = "sgt", use_pre_controls = upc))
+        @test isequal(policy_didint(agg = "rgt", treated_policies = POLICY_LABELS, use_pre_controls = upc),
+                      policy_didint(agg = "rgt", use_pre_controls = upc))
     end
 end
 
@@ -68,30 +68,30 @@ end
     policies = Dict("A" => "p1", "B" => "p2")
     for (use_pre_controls, expected_controls) in [(false, ["C", "D"]), (true, ["B", "C", "D"])]
         diff_df, _ = run_construct_diff_df(use_pre_controls)
-        att_st = DiDInt.build_att_st(diff_df, "none", "hc1", nothing; policies = policies)
-        row = only(eachrow(att_st[(att_st.region .== "A") .& (att_st.t .== Date(2005)), :]))
+        att_rt = DiDInt.build_att_rt(diff_df, "none", "hc1", nothing; policies = policies)
+        row = only(eachrow(att_rt[(att_rt.region .== "A") .& (att_rt.t .== Date(2005)), :]))
         @test row.policy == "p1"
         @test row.n_controls == length(expected_controls)
-        long_diff(s) = diff_test_lambda(s, Date(2005)) - diff_test_lambda(s, Date(2004))
+        long_diff(r) = diff_test_lambda(r, Date(2005)) - diff_test_lambda(r, Date(2004))
         @test row.att ≈ long_diff("A") - mean(long_diff.(expected_controls)) atol = 1e-10
         # Once B is treated (2007 on) it is no longer a control for A
-        late = only(eachrow(att_st[(att_st.region .== "A") .& (att_st.t .== Date(2007)), :]))
+        late = only(eachrow(att_rt[(att_rt.region .== "A") .& (att_rt.t .== Date(2007)), :]))
         @test late.n_controls == 2
     end
 end
 
 @testset "Each policy's ATT and the pooled ATT under every policy_weighting" begin
     # With weighting = "both", ATT_p is the
-    # n_t-weighted mean of the policy's ATT(s,t)'s, whatever the policy aggregation
-    sgt = policy_didint(agg = "sgt")
-    n_t = [count((POLICY_PANEL.region .== sgt.region[i]) .& (POLICY_PANEL.year .== year(sgt.t[i]))) for i in 1:nrow(sgt)]
+    # n_t-weighted mean of the policy's ATT(r,t)'s, whatever the policy aggregation
+    rgt = policy_didint(agg = "rgt")
+    n_t = [count((POLICY_PANEL.region .== rgt.region[i]) .& (POLICY_PANEL.year .== year(rgt.t[i]))) for i in 1:nrow(rgt)]
     label_of = Dict(zip(POLICY_TREATED, POLICY_LABELS))
-    row_policy = [label_of[s] for s in sgt.region]
-    expected_att_p = Dict(p => sum(n_t[row_policy .== p] .* sgt.att_sgt[row_policy .== p]) / sum(n_t[row_policy .== p]) for p in ["A", "B"])
+    row_policy = [label_of[r] for r in rgt.region]
+    expected_att_p = Dict(p => sum(n_t[row_policy .== p] .* rgt.att_rgt[row_policy .== p]) / sum(n_t[row_policy .== p]) for p in ["A", "B"])
     expected_omega = Dict(
         "equal" => [0.5, 0.5],
         "treated_obs" => [sum(n_t[row_policy .== p]) for p in ["A", "B"]] ./ sum(n_t),
-        "treated_cells" => [count(row_policy .== p) for p in ["A", "B"]] ./ nrow(sgt),
+        "treated_cells" => [count(row_policy .== p) for p in ["A", "B"]] ./ nrow(rgt),
         "treated_regions" => [3, 2] ./ 5,
     )
     for agg in POLICY_AGGS, policy_weighting in ["equal", "treated_obs", "treated_cells", "treated_regions"]
@@ -129,8 +129,8 @@ end
     # pvar / treated_policies validation, as for gvar / treatment_times
     panel = copy(POLICY_PANEL)
     label_of = Dict(zip(POLICY_TREATED, POLICY_LABELS))
-    panel.policy = [get(label_of, s, "") for s in panel.region]
-    panel.gvar = [get(Dict(zip(POLICY_TREATED, POLICY_TIMES)), s, missing) for s in panel.region]
+    panel.policy = [get(label_of, r, "") for r in panel.region]
+    panel.gvar = [get(Dict(zip(POLICY_TREATED, POLICY_TIMES)), r, missing) for r in panel.region]
     @test_throws r"either 'pvar' or 'treated_policies'" policy_didint(data = panel, agg = "policy", pvar = "policy", treated_policies = POLICY_LABELS)
     @test_throws r"cannot be used with 'gvar'" policy_didint(data = panel, agg = "policy", gvar = "gvar", treated_regions = nothing,
                                                              treatment_times = nothing, treated_policies = POLICY_LABELS)
@@ -175,13 +175,13 @@ end
         diff_df, ri_diff_df = run_construct_diff_df(use_pre_controls)
         long_diffs = vcat(diff_df, ri_diff_df)
         regions = unique(long_diffs.region)
-        att_st = DiDInt.build_att_st(diff_df, weighting, "hc1", nothing; policies = policies)
-        engine = DiDInt.build_engine(long_diffs, DiDInt.att_st_cells(att_st), regions, weighting)
+        att_rt = DiDInt.build_att_rt(diff_df, weighting, "hc1", nothing; policies = policies)
+        engine = DiDInt.build_engine(long_diffs, DiDInt.att_rt_cells(att_rt), regions, weighting)
         L, P = DiDInt.assignment_row(regions, labels, policies, Dict("p1" => 1, "p2" => 2))
         policy = (labels = policies, pooled = true, weighting = policy_weighting)
         for agg in POLICY_AGGS
-            results = DiDInt.sub_aggregate_results(att_st, agg, weighting, "hc1"; pooled = true)
-            results = DiDInt.policy_att_results(results, att_st, agg, weighting, "hc1", policy)
+            results = DiDInt.sub_aggregate_results(att_rt, agg, weighting, "hc1"; pooled = true)
+            results = DiDInt.policy_att_results(results, att_rt, agg, weighting, "hc1", policy)
             est = DiDInt.engine_estimates(engine, results, agg, weighting, use_pre_controls, reshape(L, 1, :), reshape(P, 1, :);
                                           policy_names = ["p1", "p2"], policy_weighting = policy_weighting)
             first_rows = [findfirst(results.policy .== p) for p in ["p1", "p2"]]

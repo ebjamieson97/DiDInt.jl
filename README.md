@@ -78,7 +78,7 @@ result = didint("coll", "state", "year", test_data,
 # The estimates are stored as tables...
 result.agg          # the aggregate ATT with its standard errors and p-values
 result.sub          # the sub-aggregate ATTs
-result.att_st       # the ATT of each treated region in each period
+result.att_rt       # the ATT of each treated region in each period
 
 # ...are available as vectors...
 coef(result)                    # [0.0462414]
@@ -91,7 +91,7 @@ DataFrame(result)
 
 `didint()` returns a `DiDIntResult`, which prints the summary shown above.
 
-Other aggregations are available through the `agg` argument (`"cohort"`, `"simple"`, `"region"`, `"sgt"`, `"time"`, `"calendar"`), as are separate ATTs by policy when treated regions adopt different policies (`"policy"`, `"policy_gt"`, `"policy_cohort"`, `"policy_calendar"`, `"policy_time"`). See the [documentation page](https://ebjamieson97.github.io/DiDInt.jl/) for details.
+Other aggregations are available through the `agg` argument (`"cohort"`, `"simple"`, `"region"`, `"rgt"`, `"time"`, `"calendar"`), as are separate ATTs by policy when treated regions adopt different policies (`"policy"`, `"policy_gt"`, `"policy_cohort"`, `"policy_calendar"`, `"policy_time"`). See the [documentation page](https://ebjamieson97.github.io/DiDInt.jl/) for details.
 
 ## `didint_plot()` - Parallel Trends and Event Study Plots
 

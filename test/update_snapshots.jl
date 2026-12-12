@@ -22,7 +22,7 @@ function update_snapshots(; only::Union{Nothing, AbstractString} = nothing)
         # longer in snapshot_cases() are dropped
         current_ids = Set(c.id for c in cases)
         kept = isfile(snapshot_path(file)) && !isnothing(only) ?
-               filter(r -> !(r.case in new_ids) && r.case in current_ids, read_snapshot_file(file)) :
+               filter(row -> !(row.case in new_ids) && row.case in current_ids, read_snapshot_file(file)) :
                DataFrame(case = String[], row = Int[], column = String[], value = String[])
         fresh = [flatten_result(c.id, run_snapshot_case(c, datasets)) for c in file_cases]
         combined = vcat(kept, fresh...)

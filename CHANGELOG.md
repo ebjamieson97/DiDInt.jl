@@ -24,6 +24,24 @@ not kept as aliases. No estimate, standard error or p-value changes.
 - The Stata and R wrappers must pass `region` and `treated_regions`, and read the renamed
   columns.
 
+### The region index is r
+
+With regions in place of states, the index of a region is now r instead of s, in the notation
+and in the names built on it. The old names are removed, not kept as aliases. No estimate,
+standard error or p-value changes. This replaces the last-but-one item of the section above,
+which listed these names as unchanged.
+
+- Option value: `agg = "sgt"` is now `agg = "rgt"`. The value `"sgt"` is an error.
+- Result: the `att_st` table of the result object is now `att_rt`.
+- Columns: `att_sgt` is now `att_rgt` and `att_s` is now `att_r`, together with their
+  inference columns (for example `se_att_s` is now `se_att_r` and `ri_pval_att_sgt` is now
+  `ri_pval_att_rgt`).
+- The column `r1` of the `"simple"` and `"policy_gt"` sub-aggregates, the period before
+  treatment, is now `g1`.
+- Notation in the documentation, docstrings and messages: ATT(s,t) is now ATT(r,t), and the
+  period before the treatment time g, formerly written r, is written g - 1.
+- The Stata and R wrappers must use `"rgt"` and read the renamed columns.
+
 ### Combining policies
 
 - The `policy_aggregation` argument of `didint()` is renamed `combine_policies`; so is the

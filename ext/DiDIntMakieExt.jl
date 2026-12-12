@@ -337,7 +337,7 @@ function axis_ticks(layout::PlotLayout, panel_width)
     end
     first_x, last_x = extrema(layout.series.x)
     max_ticks = max(2, floor(Int, panel_width / 40))
-    step = first(s for s in (1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 10^9) if (last_x - first_x) / s + 1 <= max_ticks)
+    step = first(size for size in (1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 10^9) if (last_x - first_x) / size + 1 <= max_ticks)
     return collect(cld(first_x, step) * step:step:last_x)
 end
 

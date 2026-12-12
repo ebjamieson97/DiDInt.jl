@@ -58,14 +58,14 @@ const TEST_DATA_GVAR = transform(groupby(TEST_DATA, :region), [:year, :merit] =>
 const TEST_DATA_STR = transform(TEST_DATA, :year => ByRow(string) => :year)
 
 # ── Edgecase test data ──────────────────────────────────────────────
-# two treated regions in different cohorts and one control: every ATT(s,t) has a single control
+# two treated regions in different cohorts and one control: every ATT(r,t) has a single control
 _t1 = "88"
 _t2 = "71"
 
 const EC_CONTROL    = CONTROL_REGIONS[1]
 const EC_REGIONS_STAG = [_t1, _t2]
 const EC_TIMES_STAG  = [2000, 1991]
-const TEST_DATA_EC_STAG = filter(r -> r.region ∈ [_t1, _t2, EC_CONTROL], TEST_DATA_FULL)
+const TEST_DATA_EC_STAG = filter(row -> row.region ∈ [_t1, _t2, EC_CONTROL], TEST_DATA_FULL)
 
 # Run tests
 @testset "DiDInt.jl" begin
@@ -81,7 +81,7 @@ const TEST_DATA_EC_STAG = filter(r -> r.region ∈ [_t1, _t2, EC_CONTROL], TEST_
     @testset "construct_diff_df and edge_case_se" begin
         include("test_construct_diff_df.jl")
     end
-    @testset "ATT(s,t)-first second stage" begin
+    @testset "ATT(r,t)-first second stage" begin
         include("test_second_stage.jl")
     end
     @testset "Integrated estimator" begin

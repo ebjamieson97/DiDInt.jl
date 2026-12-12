@@ -108,7 +108,7 @@ function check_treated_regions(treated_regions, treatment_times)
         error("'treatment_times' should either be the same length as the 'treated_regions' vector or of length 1.")
     end
     if !allunique(treated_regions)
-        repeated = unique(s for s in treated_regions if count(isequal(s), treated_regions) > 1)
+        repeated = unique(r for r in treated_regions if count(isequal(r), treated_regions) > 1)
         error("Each treated region can only have one treatment time, but the following regions are listed more than once in 'treated_regions' (or have more than one value in the 'gvar' column): $(join(repeated, ", ")).")
     end
     return treated_regions, treatment_times
@@ -211,7 +211,7 @@ function policy_assignments(pvar, treated_policies, treated_regions, gvar, data,
         error("Specify either 'pvar' or 'treated_policies', not both!")
     end
     if isnothing(pvar) && isnothing(treated_policies)
-        return Dict(string(s) => DEFAULT_POLICY for s in regions)
+        return Dict(string(r) => DEFAULT_POLICY for r in regions)
     end
 
     if !isnothing(treated_policies)
@@ -229,7 +229,7 @@ function policy_assignments(pvar, treated_policies, treated_regions, gvar, data,
         if any(isnothing, labels)
             error("Every treated region needs a policy: 'treated_policies' cannot contain missing, 0, \"0\" or \"\".")
         end
-        return Dict(string(s) => label for (s, label) in zip(regions, labels))
+        return Dict(string(r) => label for (r, label) in zip(regions, labels))
     end
 
     # pvar: the policy must be constant within a region and present for every treated region
@@ -238,15 +238,15 @@ function policy_assignments(pvar, treated_policies, treated_regions, gvar, data,
         error("The 'pvar' column $pvar could not be found in the data.")
     end
     assignments = Dict{String, String}()
-    for s in regions
-        labels = unique(normalize_policy_label.(data[isequal.(data[!, region], s), pvar]))
+    for r in regions
+        labels = unique(normalize_policy_label.(data[isequal.(data[!, region], r), pvar]))
         labels = filter(!isnothing, labels)
         if isempty(labels)
-            error("No policy found in the 'pvar' column $pvar for treated region $s.")
+            error("No policy found in the 'pvar' column $pvar for treated region $r.")
         elseif length(labels) > 1
-            error("The 'pvar' column $pvar is not constant within region $s: found $(join(labels, ", ")).")
+            error("The 'pvar' column $pvar is not constant within region $r: found $(join(labels, ", ")).")
         end
-        assignments[string(s)] = labels[1]
+        assignments[string(r)] = labels[1]
     end
     return assignments
 end
@@ -271,15 +271,15 @@ function check_treatment_windows(treated_regions, treatment_times, data_copy)
 
     # Every treated region needs an observation before its treatment time (for the base period)
     # and one at or after it
-    for (s, treat_time) in zip(treated_regions, treatment_times)
-        region_dates = data_copy[data_copy.region_71X9yTx .== s, :time_71X9yTx]
+    for (r, treat_time) in zip(treated_regions, treatment_times)
+        region_dates = data_copy[data_copy.region_71X9yTx .== r, :time_71X9yTx]
         earliest = minimum(region_dates)
         latest = maximum(region_dates)
         if !(earliest < treat_time)
-            error("For region $s, the earliest date for which there is non-missing value ($earliest) is not strictly less than the treatment time ($treat_time).")
+            error("For region $r, the earliest date for which there is non-missing value ($earliest) is not strictly less than the treatment time ($treat_time).")
         end
         if !(treat_time <= latest)
-            error("For region $s, the treatment time ($treat_time) is greater than the last date ($latest) for which there is a non-missing observation.")
+            error("For region $r, the treatment time ($treat_time) is greater than the last date ($latest) for which there is a non-missing observation.")
         end
     end
 end

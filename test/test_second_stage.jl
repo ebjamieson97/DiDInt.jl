@@ -1,27 +1,27 @@
-# Tests of the ATT(s,t)-first second stage.
+# Tests of the ATT(r,t)-first second stage.
 # Uses a small deterministic panel: regions s1..s8 observed 2001-2006 with cell sizes that vary by
 # region and period; y = region effect + period effect + treatment effect + within-cell noise.
 
 using Dates
 
-const SECOND_STAGE_AGGS = ["cohort", "simple", "region", "sgt", "time", "calendar"]
+const SECOND_STAGE_AGGS = ["cohort", "simple", "region", "rgt", "time", "calendar"]
 
 function small_panel(; cohorts::Dict{String, Int}, n_regions::Int = 8, years = 2001:2006,
                      effect::Float64 = 0.0, noise::Float64 = 0.0, shock = nothing)
     region_col = String[]; year_col = Int[]; y_col = Float64[]
     for si in 1:n_regions, (k, yr) in enumerate(years)
-        s = "s$si"
-        g = get(cohorts, s, nothing)
-        n_st = 2 + mod(si + 2 * k, 4) + (si == 1 && k >= 4 ? 5 : 0)
-        for j in 1:n_st
+        r = "s$si"
+        g = get(cohorts, r, nothing)
+        n_rt = 2 + mod(si + 2 * k, 4) + (si == 1 && k >= 4 ? 5 : 0)
+        for j in 1:n_rt
             y = si + 0.5 * k^2 + noise * sin(37 * si + 11 * k + 3 * j)
             if !isnothing(g) && yr >= g
                 y += effect * (1 + 0.5 * (yr - g))
             end
-            if !isnothing(shock) && s == shock.region && yr == shock.year
+            if !isnothing(shock) && r == shock.region && yr == shock.year
                 y += shock.size
             end
-            push!(region_col, s); push!(year_col, yr); push!(y_col, y)
+            push!(region_col, r); push!(year_col, yr); push!(y_col, y)
         end
     end
     return DataFrame(region = region_col, year = year_col, y = y_col)
@@ -31,7 +31,7 @@ function quiet_didint(data, cohorts::Dict{String, Int}; kwargs...)
     treated = sort(collect(keys(cohorts)))
     return Base.CoreLogging.with_logger(Base.CoreLogging.NullLogger()) do
         didint_table("y", "region", "year", data; treated_regions = treated,
-                      treatment_times = [cohorts[s] for s in treated], nperm = 19, seed = 1234,
+                      treatment_times = [cohorts[r] for r in treated], nperm = 19, seed = 1234,
                       kwargs...)
     end
 end
@@ -51,11 +51,11 @@ const COMMON_COHORTS = Dict("s1" => 2004, "s2" => 2004, "s3" => 2004)
         long_diffs = vcat(diff_df, ri_diff_df)
         regions = unique(long_diffs.region)
         for weighting in ["both", "att", "diff", "none"]
-            att_st = DiDInt.build_att_st(diff_df, weighting, "hc1", nothing)
-            engine = DiDInt.build_engine(long_diffs, DiDInt.att_st_cells(att_st), regions, weighting)
+            att_rt = DiDInt.build_att_rt(diff_df, weighting, "hc1", nothing)
+            engine = DiDInt.build_engine(long_diffs, DiDInt.att_rt_cells(att_rt), regions, weighting)
             L, P = DiDInt.assignment_row(regions, labels, policies, Dict(DiDInt.DEFAULT_POLICY => 1))
             for agg in SECOND_STAGE_AGGS
-                results = DiDInt.aggregate_att(DiDInt.sub_aggregate_results(att_st, agg, weighting, "hc1"),
+                results = DiDInt.aggregate_att(DiDInt.sub_aggregate_results(att_rt, agg, weighting, "hc1"),
                                                agg, weighting, "hc1")
                 est = DiDInt.engine_estimates(engine, results, agg, weighting, use_pre_controls, reshape(L, 1, :), reshape(P, 1, :))
                 suffix = DiDInt.SUB_AGG_SPECS[agg].suffix
@@ -77,33 +77,33 @@ end
     end
 end
 
-@testset "Weight of an ATT(s,t) within its sub-aggregate: n_{s,t} under att/both, 1 under diff/none" begin
+@testset "Weight of an ATT(r,t) within its sub-aggregate: n_{r,t} under att/both, 1 under diff/none" begin
     # Two cohorts; the treated regions have different numbers of observations per period
     cohorts = Dict("s1" => 2004, "s2" => 2004, "s3" => 2005)
     data = small_panel(cohorts = cohorts, n_regions = 6, effect = 1.0, noise = 0.3)
-    cell_n(s, yr) = count((data.region .== s) .& (data.year .== yr))
+    cell_n(r, yr) = count((data.region .== r) .& (data.year .== yr))
     for weighting in ["both", "att", "diff", "none"]
-        sgt = quiet_didint(data, cohorts; agg = "sgt", weighting = weighting)
-        n_t = [cell_n(sgt.region[i], year(sgt.t[i])) for i in 1:nrow(sgt)]
+        rgt = quiet_didint(data, cohorts; agg = "rgt", weighting = weighting)
+        n_t = [cell_n(rgt.region[i], year(rgt.t[i])) for i in 1:nrow(rgt)]
         @test length(unique(n_t)) > 1
-        u = weighting in ["both", "att"] ? Float64.(n_t) : ones(nrow(sgt))
+        u = weighting in ["both", "att"] ? Float64.(n_t) : ones(nrow(rgt))
         @test DiDInt.treated_unit_weights(DataFrame(n_t = n_t), weighting) == u
 
-        # Every sub-aggregate is the u-weighted mean of its ATT(s,t)'s
+        # Every sub-aggregate is the u-weighted mean of its ATT(r,t)'s
         cohort = quiet_didint(data, cohorts; agg = "cohort", weighting = weighting)
         for i in 1:nrow(cohort)
-            of_cohort = sgt.gvar .== cohort.treatment_time[i]
-            @test cohort.att_cohort[i] ≈ sum(u[of_cohort] .* sgt.att_sgt[of_cohort]) / sum(u[of_cohort])
+            of_cohort = rgt.gvar .== cohort.treatment_time[i]
+            @test cohort.att_cohort[i] ≈ sum(u[of_cohort] .* rgt.att_rgt[of_cohort]) / sum(u[of_cohort])
         end
         simple = quiet_didint(data, cohorts; agg = "simple", weighting = weighting)
         for i in 1:nrow(simple)
-            in_cell = (sgt.gvar .== simple.gvar[i]) .& (sgt.t .== simple.time[i])
-            @test simple.att_gt[i] ≈ sum(u[in_cell] .* sgt.att_sgt[in_cell]) / sum(u[in_cell])
+            in_cell = (rgt.gvar .== simple.gvar[i]) .& (rgt.t .== simple.time[i])
+            @test simple.att_gt[i] ≈ sum(u[in_cell] .* rgt.att_rgt[in_cell]) / sum(u[in_cell])
         end
         by_region = quiet_didint(data, cohorts; agg = "region", weighting = weighting)
         for i in 1:nrow(by_region)
-            of_region = sgt.region .== by_region.region[i]
-            @test by_region.att_s[i] ≈ sum(u[of_region] .* sgt.att_sgt[of_region]) / sum(u[of_region])
+            of_region = rgt.region .== by_region.region[i]
+            @test by_region.att_r[i] ≈ sum(u[of_region] .* rgt.att_rgt[of_region]) / sum(u[of_region])
         end
     end
 end
@@ -118,20 +118,20 @@ end
     end
 end
 
-@testset "SE fallbacks: single ATT(s,t) groups and HC2-HC4" begin
-    # One treated region per cohort, so every simple cell holds a single ATT(s,t)
+@testset "SE fallbacks: single ATT(r,t) groups and HC2-HC4" begin
+    # One treated region per cohort, so every simple cell holds a single ATT(r,t)
     cohorts = Dict("s1" => 2003, "s3" => 2005)
     data = small_panel(cohorts = cohorts, effect = 1.0, noise = 0.3)
     simple = quiet_didint(data, cohorts; agg = "simple")
-    sgt = quiet_didint(data, cohorts; agg = "sgt")
+    rgt = quiet_didint(data, cohorts; agg = "rgt")
     for i in 1:nrow(simple)
-        j = findfirst((sgt.gvar .== simple.gvar[i]) .& (sgt.t .== simple.time[i]))
-        @test simple.se_att_gt[i] == sgt.se_att_sgt[j]
-        @test simple.pval_att_gt[i] == sgt.pval_att_sgt[j]
+        j = findfirst((rgt.gvar .== simple.gvar[i]) .& (rgt.t .== simple.time[i]))
+        @test simple.se_att_gt[i] == rgt.se_att_rgt[j]
+        @test simple.pval_att_gt[i] == rgt.pval_att_rgt[j]
     end
-    # A single treated row has leverage 1, so HC2, HC3 and HC4 SEs of ATT(s,t) are NaN
+    # A single treated row has leverage 1, so HC2, HC3 and HC4 SEs of ATT(r,t) are NaN
     for hc in ["hc2", "hc3", "hc4"]
-        @test all(isnan, quiet_didint(data, cohorts; agg = "sgt", hc = hc).se_att_sgt)
+        @test all(isnan, quiet_didint(data, cohorts; agg = "rgt", hc = hc).se_att_rgt)
     end
 end
 
@@ -140,7 +140,7 @@ end
     # shock in an earlier pre-treatment period of a treated region leaves every estimate unchanged
     data = small_panel(cohorts = STAG_COHORTS, effect = 1.0, noise = 0.3)
     shocked = small_panel(cohorts = STAG_COHORTS, effect = 1.0, noise = 0.3, shock = (region = "s1", year = 2001, size = 5.0))
-    for agg in ["sgt", "cohort"]
+    for agg in ["rgt", "cohort"]
         suffix = DiDInt.SUB_AGG_SPECS[agg].suffix
         @test quiet_didint(shocked, STAG_COHORTS; agg = agg)[!, suffix] ≈ quiet_didint(data, STAG_COHORTS; agg = agg)[!, suffix]
     end
@@ -179,7 +179,7 @@ end
     @test !ismissing(results.jknifese_agg_att[1])
 
     # With a single control region no jackknife SE or p-value is computed at all
-    one_control = filter(r -> r.region in ["s1", "s2", "s3", "s4"], data)
+    one_control = filter(row -> row.region in ["s1", "s2", "s3", "s4"], data)
     results = quiet_didint(one_control, cohorts; agg = "cohort")
     @test all(ismissing, results.jknifese_att_cohort)
     @test ismissing(results.jknifese_agg_att[1])
@@ -191,20 +191,20 @@ end
     # ATTs for 2005 use the other controls (as if s6 were not in the data) and the ATTs for
     # every other period are unaffected.
     data = small_panel(cohorts = STAG_COHORTS, effect = 1.0, noise = 0.3)
-    gap = filter(r -> !(r.region == "s6" && r.year == 2005), data)
-    with_gap = quiet_didint(gap, STAG_COHORTS; agg = "sgt")
-    full = quiet_didint(data, STAG_COHORTS; agg = "sgt")
-    without_s6 = quiet_didint(filter(r -> r.region != "s6", data), STAG_COHORTS; agg = "sgt")
+    gap = filter(row -> !(row.region == "s6" && row.year == 2005), data)
+    with_gap = quiet_didint(gap, STAG_COHORTS; agg = "rgt")
+    full = quiet_didint(data, STAG_COHORTS; agg = "rgt")
+    without_s6 = quiet_didint(filter(row -> row.region != "s6", data), STAG_COHORTS; agg = "rgt")
     @test with_gap.region == full.region && with_gap.t == full.t
     in_2005 = with_gap.t .== Date(2005)
     @test any(in_2005) && !all(in_2005)
-    @test with_gap.att_sgt[in_2005] ≈ without_s6.att_sgt[in_2005] atol = 1e-10
-    @test with_gap.att_sgt[.!in_2005] ≈ full.att_sgt[.!in_2005] atol = 1e-10
-    @test maximum(abs.(with_gap.att_sgt[in_2005] .- full.att_sgt[in_2005])) > 1e-6
+    @test with_gap.att_rgt[in_2005] ≈ without_s6.att_rgt[in_2005] atol = 1e-10
+    @test with_gap.att_rgt[.!in_2005] ≈ full.att_rgt[.!in_2005] atol = 1e-10
+    @test maximum(abs.(with_gap.att_rgt[in_2005] .- full.att_rgt[in_2005])) > 1e-6
 
     # Randomization inference needs every region's long difference in every period: it is not
     # performed, and the result says so
-    @test all(ismissing, with_gap.ri_pval_att_sgt) && ismissing(with_gap.ri_pval_agg_att[1]) && ismissing(with_gap.nperm[1])
+    @test all(ismissing, with_gap.ri_pval_att_rgt) && ismissing(with_gap.ri_pval_agg_att[1]) && ismissing(with_gap.nperm[1])
     @test !ismissing(full.ri_pval_agg_att[1])
     result = Base.CoreLogging.with_logger(Base.CoreLogging.NullLogger()) do
         DiDInt.didint("y", "region", "year", gap; treated_regions = ["s1", "s2", "s3", "s4"], treatment_times = [2003, 2003, 2005, 2005],
@@ -220,20 +220,20 @@ end
     # have no controls and no ATT. The estimates equal those from the data up to 2004 with the
     # 2005 cohort as never-treated controls.
     data = small_panel(cohorts = STAG_COHORTS, n_regions = 4, effect = 1.0, noise = 0.3)
-    notyet = quiet_didint(data, STAG_COHORTS; agg = "sgt", notyet = true)
-    @test Set(zip(notyet.region, notyet.t)) == Set((s, Date(y)) for s in ["s1", "s2"] for y in [2003, 2004])
+    notyet = quiet_didint(data, STAG_COHORTS; agg = "rgt", notyet = true)
+    @test Set(zip(notyet.region, notyet.t)) == Set((r, Date(y)) for r in ["s1", "s2"] for y in [2003, 2004])
 
-    # The same ATT(s,t)'s from the long differences of the data up to 2004, where s3 and s4 are
+    # The same ATT(r,t)'s from the long differences of the data up to 2004, where s3 and s4 are
     # never treated (didint() itself would treat that as common adoption)
-    early_data = filter(r -> r.year <= 2004, data)
+    early_data = filter(row -> row.year <= 2004, data)
     prepared = DataFrame(region_71X9yTx = String.(early_data.region), time_71X9yTx = string.(Date.(early_data.year)),
                          time_dmG5fpM = Date.(early_data.year), outcome_71X9yTx = Float64.(early_data.y))
     dates = Date.(sort(unique(early_data.year)))
     lambda_df, _, _ = DiDInt.first_stage(prepared, "int", String[], "hc1", false)
     diff_df, _ = DiDInt.construct_diff_df(lambda_df, ["s1", "s2"], Date.([2003, 2003]), Dict(d => i for (i, d) in enumerate(dates)),
                                           dates, false, prepared)
-    early = DiDInt.build_att_st(diff_df, "both", "hc1", nothing)
+    early = DiDInt.build_att_rt(diff_df, "both", "hc1", nothing)
     @test notyet.region == early.region && notyet.t == early.t
-    @test notyet.att_sgt ≈ early.att atol = 1e-10
+    @test notyet.att_rgt ≈ early.att atol = 1e-10
     @test notyet.agg_att[1] ≈ sum(early.n_t .* early.att) / sum(early.n_t) atol = 1e-10
 end

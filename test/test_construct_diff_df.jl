@@ -10,20 +10,20 @@ diff_test_years = 2003:2008
 diff_test_dates = [Date(y) for y in diff_test_years]
 diff_test_time_to_index = Dict(d => i for (i, d) in enumerate(diff_test_dates))
 
-# lambda_{s,t} = 100 s + t^2 and n_{s,t} = 2 s + t, with s and t the region and period positions
-diff_test_lambda(s, t) = 100.0 * findfirst(==(s), diff_test_regions) + diff_test_time_to_index[t]^2
-diff_test_n(s, t) = 2 * findfirst(==(s), diff_test_regions) + diff_test_time_to_index[t]
+# lambda_{r,t} = 100 r + t^2 and n_{r,t} = 2 r + t, with r and t the region and period positions
+diff_test_lambda(r, t) = 100.0 * findfirst(==(r), diff_test_regions) + diff_test_time_to_index[t]^2
+diff_test_n(r, t) = 2 * findfirst(==(r), diff_test_regions) + diff_test_time_to_index[t]
 
 diff_test_lambda_df = DataFrame(region = String[], time = Date[], lambda = Float64[], lambda_index = Int[])
-for s in diff_test_regions, t in diff_test_dates
-    push!(diff_test_lambda_df, (s, t, diff_test_lambda(s, t), nrow(diff_test_lambda_df) + 1))
+for r in diff_test_regions, t in diff_test_dates
+    push!(diff_test_lambda_df, (r, t, diff_test_lambda(r, t), nrow(diff_test_lambda_df) + 1))
 end
-diff_test_lambda_idx(s, t) = only(diff_test_lambda_df[(diff_test_lambda_df.region .== s) .& (diff_test_lambda_df.time .== t), :lambda_index])
+diff_test_lambda_idx(r, t) = only(diff_test_lambda_df[(diff_test_lambda_df.region .== r) .& (diff_test_lambda_df.time .== t), :lambda_index])
 
-# One row per observation, n_{s,t} rows per cell, in the columns construct_diff_df reads
+# One row per observation, n_{r,t} rows per cell, in the columns construct_diff_df reads
 diff_test_data = DataFrame(region_71X9yTx = String[], time_dmG5fpM = Date[])
-for s in diff_test_regions, t in diff_test_dates, _ in 1:diff_test_n(s, t)
-    push!(diff_test_data, (s, t))
+for r in diff_test_regions, t in diff_test_dates, _ in 1:diff_test_n(r, t)
+    push!(diff_test_data, (r, t))
 end
 
 diff_test_treated = ["A", "B"]
@@ -35,28 +35,28 @@ function run_construct_diff_df(use_pre_controls)
                                     diff_test_data)
 end
 
-# Hand-computed long difference, cell sizes and lambda indices for region s in cell (t, r1)
-function expected_diff_row(s, t, r1)
-    return (diff = diff_test_lambda(s, t) - diff_test_lambda(s, r1),
-            n = diff_test_n(s, t) + diff_test_n(s, r1),
-            n_t = diff_test_n(s, t),
-            lambda_idx = (diff_test_lambda_idx(s, r1), diff_test_lambda_idx(s, t)))
+# Hand-computed long difference, cell sizes and lambda indices for region r in cell (t, g1)
+function expected_diff_row(r, t, g1)
+    return (diff = diff_test_lambda(r, t) - diff_test_lambda(r, g1),
+            n = diff_test_n(r, t) + diff_test_n(r, g1),
+            n_t = diff_test_n(r, t),
+            lambda_idx = (diff_test_lambda_idx(r, g1), diff_test_lambda_idx(r, t)))
 end
 
 function row_matches_hand_computation(row)
-    expected = expected_diff_row(row.region, row.t, row.r1)
+    expected = expected_diff_row(row.region, row.t, row.g1)
     return row.diff ≈ expected.diff && row.n == expected.n && row.n_t == expected.n_t &&
            row.lambda_idx == expected.lambda_idx
 end
 
-@testset "ri_diff_df rows are computed at their own (t, r1) cell" begin
+@testset "ri_diff_df rows are computed at their own (t, g1) cell" begin
     diff_df, ri_diff_df = run_construct_diff_df(false)
 
     # A's placebo rows are B's cohort cells and vice versa
     a_rows = ri_diff_df[ri_diff_df.region .== "A", :]
     b_rows = ri_diff_df[ri_diff_df.region .== "B", :]
-    @test Set(zip(a_rows.t, a_rows.r1)) == Set([(Date(2007), Date(2006)), (Date(2008), Date(2006))])
-    @test Set(zip(b_rows.t, b_rows.r1)) == Set((Date(y), Date(2004)) for y in 2005:2008)
+    @test Set(zip(a_rows.t, a_rows.g1)) == Set([(Date(2007), Date(2006)), (Date(2008), Date(2006))])
+    @test Set(zip(b_rows.t, b_rows.g1)) == Set((Date(y), Date(2004)) for y in 2005:2008)
     @test all(a_rows.treated_time .== Date(2007))
     @test all(b_rows.treated_time .== Date(2005))
 
@@ -81,7 +81,7 @@ end
 
     # B is not yet treated in 2005 and 2006, so it is a control for A's cells at those t
     b_controls = diff_df[(diff_df.region .== "B") .& (diff_df.treat .== 0), :]
-    @test Set(zip(b_controls.t, b_controls.r1)) == Set([(Date(2005), Date(2004)), (Date(2006), Date(2004))])
+    @test Set(zip(b_controls.t, b_controls.g1)) == Set([(Date(2005), Date(2004)), (Date(2006), Date(2004))])
     @test all(row_matches_hand_computation, eachrow(b_controls))
     # B's rows at t >= 2007 for A's cells stay placebo-only
     @test Set(ri_diff_df[ri_diff_df.region .== "B", :t]) == Set([Date(2007), Date(2008)])
@@ -89,22 +89,22 @@ end
     @test all(row_matches_hand_computation, eachrow(ri_diff_df))
 end
 
-@testset "lambda_idx order is (r1, t) for treated and control rows" begin
+@testset "lambda_idx order is (g1, t) for treated and control rows" begin
     diff_df, _ = run_construct_diff_df(false)
     for row in eachrow(diff_df)
-        @test row.lambda_idx == (diff_test_lambda_idx(row.region, row.r1), diff_test_lambda_idx(row.region, row.t))
+        @test row.lambda_idx == (diff_test_lambda_idx(row.region, row.g1), diff_test_lambda_idx(row.region, row.t))
     end
 end
 
 @testset "edge_case_se equals the delta-method SE with nonzero cross-region covariances" begin
-    # Var(ATT) for ATT = (lambda_{s,t} - lambda_{s,r1}) - (lambda_{c,t} - lambda_{c,r1}) is
-    # a' V a with a = (-1, +1, +1, -1) on (s r1, s t, c r1, c t). A dense V makes every
+    # Var(ATT) for ATT = (lambda_{r,t} - lambda_{r,g1}) - (lambda_{c,t} - lambda_{c,g1}) is
+    # a' V a with a = (-1, +1, +1, -1) on (r g1, r t, c g1, c t). A dense V makes every
     # cross-region covariance nonzero, as under ccc = "hom" or "time".
     M = [1.0 0.2 0.1 0.3; 0.4 1.5 0.2 0.1; 0.3 0.1 1.2 0.5; 0.2 0.3 0.4 0.9]
     V = M * M'
     a = [-1.0, 1.0, 1.0, -1.0]
-    treated_idx = (1, 2)   # (r1, t) of the treated region
-    control_idx = (3, 4)   # (r1, t) of the control region
+    treated_idx = (1, 2)   # (g1, t) of the treated region
+    control_idx = (3, 4)   # (g1, t) of the control region
     @test DiDInt.edge_case_se([treated_idx, control_idx], V) ≈ sqrt(a' * V * a)
     @test DiDInt.edge_case_se([control_idx, treated_idx], V) ≈ sqrt(a' * V * a)
 end

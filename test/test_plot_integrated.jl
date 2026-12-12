@@ -38,17 +38,17 @@ using Statistics
     @test all(row.n == cell_n(row.region, parse(Int, row.time)) + cell_n(row.region, parse(Int, row.time) - 1) for row in eachrow(integrated))
 
     # Relation to didint(): in the first treated period the change is the integrated long
-    # difference itself, so ATT(s, g) is the treated region's change minus the mean of its
+    # difference itself, so ATT(r, g) is the treated region's change minus the mean of its
     # controls' changes: equally weighted under weighting = "none", weighted by n under "both"
     for (weighting, weight) in [("none", rows -> ones(nrow(rows))), ("both", rows -> Float64.(rows.n))]
-        sgt = integration_didint(ccc = "int", agg = "sgt", weighting = weighting)
+        rgt = integration_didint(ccc = "int", agg = "rgt", weighting = weighting)
         for target in INTEGRATION_TREATED
             g = treatment_year[target]
             rows = integrated[(integrated.treated_region_covars .== target) .& (integrated.time .== string(g)), :]
             own = only(rows.delta[rows.region .== target])
             controls = rows[rows.region .!= target, :]
             w = weight(controls)
-            att = only(sgt.att_sgt[(sgt.region .== target) .& (year.(sgt.t) .== g)])
+            att = only(rgt.att_rgt[(rgt.region .== target) .& (year.(rgt.t) .== g)])
             @test own - sum(w .* controls.delta) / sum(w) ≈ att atol = 1e-8
         end
     end
@@ -77,7 +77,7 @@ using Statistics
 
     # gvar gives the treated regions as well
     treated_gvar = copy(INTEGRATION_PANEL)
-    treated_gvar.gvar = [get(treatment_year, s, 0) for s in treated_gvar.region]
+    treated_gvar.gvar = [get(treatment_year, r, 0) for r in treated_gvar.region]
     from_gvar = DiDInt.didint_plot("y", "region", "year", treated_gvar; gvar = "gvar", covariates = INTEGRATION_COVARIATES)
     from_vectors = quiet_call(() -> DiDInt.didint_plot("y", "region", "year", INTEGRATION_PANEL; treated_regions = INTEGRATION_TREATED,
                                                        treatment_times = INPUT_TIMES, covariates = INTEGRATION_COVARIATES))
@@ -86,7 +86,7 @@ using Statistics
 
     # A region that is not observed in a period has no change into or out of that period, and a
     # treated region that is not observed in a period has no rows for it
-    gap = filter(r -> !(r.region == "s07" && r.year == 2004) && !(r.region == "s01" && r.year == 2006), INTEGRATION_PANEL)
+    gap = filter(row -> !(row.region == "s07" && row.year == 2004) && !(row.region == "s01" && row.year == 2006), INTEGRATION_PANEL)
     with_gap = integrated_data(gap)
     s07 = with_gap[(with_gap.treated_region_covars .== "s02") .& (with_gap.region .== "s07"), :]
     @test sort(s07.time) == string.([2002, 2003, 2006, 2007, 2008])

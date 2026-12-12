@@ -191,7 +191,7 @@ function Base.show(io::IO, ::MIME"text/plain", plot::DiDIntPlot)
     if isempty(specs.treated_regions)
         println(io, "  Treated regions:  not specified (treatment times: ", join(specs.treatment_times, ", "), ")")
     else
-        treated = [string(s, " (", t, ")") for (s, t) in zip(specs.treated_regions, specs.treatment_times)]
+        treated = [string(r, " (", t, ")") for (r, t) in zip(specs.treated_regions, specs.treatment_times)]
         println(io, "  Treated regions:  ", wrapped_list(treated, 20))
         println(io, "  Controls:         ", specs.notyet ? "never-treated and not-yet-treated regions" : "never-treated regions")
     end
@@ -336,11 +336,11 @@ function selected_ccc(available, ccc)
     return filter(in(selected), available)
 end
 
-function grid_panel_title(plot::DiDIntPlot, s, option, n_options)
+function grid_panel_title(plot::DiDIntPlot, r, option, n_options)
 
-    # Title of the panel of treated region s under a ccc option, in a plot of n_options options
+    # Title of the panel of treated region r under a ccc option, in a plot of n_options options
     # (the option is named only when there are several; `option` is nothing for "int")
-    region_title = only(treated_region_titles(plot, [s]))
+    region_title = only(treated_region_titles(plot, [r]))
     return n_options == 1 ? region_title : region_title * ", " * ccc_subtitle(option)
 end
 
@@ -407,14 +407,14 @@ function by_treatment_time(plot::DiDIntPlot, treated)
     # The treated regions from the earliest treated to the latest (those treated at the same
     # time in the order of their names), the order of their panels
     period = Dict(zip(plot.specs.treated_regions, plot.specs.treatment_periods))
-    return sort(treated, by = s -> (period[s], custom_sort_order(s)))
+    return sort(treated, by = r -> (period[r], custom_sort_order(r)))
 end
 
 function treated_region_titles(plot::DiDIntPlot, treated)
 
     # Titles of the panels of treated regions: the region and when it is first treated
     time = Dict(zip(plot.specs.treated_regions, plot.specs.treatment_times))
-    return [string(s, " (treated ", time[s], ")") for s in treated]
+    return [string(r, " (treated ", time[r], ")") for r in treated]
 end
 
 function weighted_mean(values, weights)
@@ -490,7 +490,7 @@ function conditional_layout(plot::DiDIntPlot, treated, ccc)
     known = !isempty(specs.treated_regions)
 
     # A colour for each treated region, which it keeps when only some of them are selected
-    color = Dict(s => i for (i, s) in enumerate(sorted_regions(specs.treated_regions)))
+    color = Dict(r => i for (i, r) in enumerate(sorted_regions(specs.treated_regions)))
 
     series = empty_series()
     for (panel, option) in enumerate(options)
@@ -509,7 +509,7 @@ function conditional_layout(plot::DiDIntPlot, treated, ccc)
     end
 
     # First treated periods of the selected treated regions (or all treatment periods)
-    treatment_periods = known ? [p for (s, p) in zip(specs.treated_regions, specs.treatment_periods) if s in treated] : specs.treatment_periods
+    treatment_periods = known ? [p for (r, p) in zip(specs.treated_regions, specs.treatment_periods) if r in treated] : specs.treatment_periods
     treatment_periods = sort(unique(treatment_periods))
     vlines = DataFrame(panel = repeat(eachindex(options), inner = length(treatment_periods)),
                        x = repeat(treatment_periods, outer = length(options)))
@@ -520,7 +520,7 @@ end
 
 function control_regions_of(plot::DiDIntPlot, regions)
 
-    # The control regions of a treated region s, as a function of the period: among `regions`, the
+    # The control regions of a treated region r, as a function of the period: among `regions`, the
     # never-treated regions and, with `notyet`, the regions of later cohorts that are not yet
     # treated in that period, as in didint() (see control_regions_function). Regions treated
     # throughout are never controls.
@@ -528,9 +528,9 @@ function control_regions_of(plot::DiDIntPlot, regions)
     treatment_period = Dict(zip(specs.treated_regions, specs.treatment_periods))
     never_treated = sorted_regions(setdiff(regions, specs.treated_regions, specs.always_treated))
     later = sorted_regions(intersect(specs.treated_regions, regions))
-    return function (s, period)
+    return function (r, period)
         specs.notyet || return never_treated
-        return vcat(never_treated, [j for j in later if treatment_period[j] > max(period, treatment_period[s])])
+        return vcat(never_treated, [j for j in later if treatment_period[j] > max(period, treatment_period[r])])
     end
 end
 
@@ -592,17 +592,17 @@ function conditional_region_layout(plot::DiDIntPlot, treated, ccc, controls, wei
         option => (lambda = Dict(zip(zip(rows.region, rows.period), rows.lambda)), n = Dict(zip(zip(rows.region, rows.period), rows.n)),
                    periods = sort(unique(rows.period)), controls_at = control_regions_of(plot, unique(rows.region)))
     end)
-    for s in treated, option in options
+    for r in treated, option in options
         (; lambda, n, periods, controls_at) = by_option[option]
-        controls_of_s(period) = controls_at(s, period)
-        push!(panel_titles, grid_panel_title(plot, s, option, length(options)))
+        controls_of_r(period) = controls_at(r, period)
+        push!(panel_titles, grid_panel_title(plot, r, option, length(options)))
         panel = length(panel_titles)
         if controls == "average"
-            mean_periods, mean_values = average_of_controls(lambda, n, controls_of_s, periods, weights)
+            mean_periods, mean_values = average_of_controls(lambda, n, controls_of_r, periods, weights)
             add_line!(series, panel, "Control regions", control_mean_label(weights), :control_mean, 0, mean_periods, mean_values)
         else
             control_periods = Dict{String, Vector{Int}}()
-            for period in periods, c in controls_of_s(period)
+            for period in periods, c in controls_of_r(period)
                 haskey(lambda, (c, period)) && push!(get!(control_periods, c, Int[]), period)
             end
             for c in sorted_regions(collect(keys(control_periods)))
@@ -610,9 +610,9 @@ function conditional_region_layout(plot::DiDIntPlot, treated, ccc, controls, wei
                           [lambda[(c, period)] for period in control_periods[c]])
             end
         end
-        own_periods = [period for period in periods if haskey(lambda, (s, period))]
-        add_line!(series, panel, s, "Treated region", :treated, 1, own_periods, [lambda[(s, period)] for period in own_periods])
-        push!(vlines, (panel = panel, x = treatment_period[s]))
+        own_periods = [period for period in periods if haskey(lambda, (r, period))]
+        add_line!(series, panel, r, "Treated region", :treated, 1, own_periods, [lambda[(r, period)] for period in own_periods])
+        push!(vlines, (panel = panel, x = treatment_period[r]))
     end
     subtitle = length(options) == 1 ? ccc_subtitle(only(options)) : ""
     return PlotLayout("conditional", conditional_title(plot, options), subtitle, "Time", outcome_label(plot, options), "",
@@ -635,17 +635,17 @@ end
 
 function changes_layout(plot::DiDIntPlot, plot_type, treated, ccc, controls, weights)
 
-    # One panel per treated region s, the earliest treated first: the change in the outcome of s
+    # One panel per treated region r, the earliest treated first: the change in the outcome of r
     # next to the changes of its control regions, from the table of the plot type.
-    #   "conditional2": the change in lambda since the period before the treatment of s, under
+    #   "conditional2": the change in lambda since the period before the treatment of r, under
     #                   the ccc options other than "int"; with several options, one panel per
     #                   treated region and option, a row of panels per treated region
     #   "integrated":   the change in the predicted outcome since the previous period, at the
-    #                   covariate means of s (Karim & Webb 2025, eqs. 36-38)
-    #   "integrated2":  the same since the period before the treatment of s
+    #                   covariate means of r (Karim & Webb 2025, eqs. 36-38)
+    #   "integrated2":  the same since the period before the treatment of r
     # In the two plots of changes since the period before treatment, the change is zero in
     # that period for every region, and the treated region's change minus the average of its
-    # controls is ATT(s,t) in every treated period t and a placebo estimate before treatment.
+    # controls is ATT(r,t) in every treated period t and a placebo estimate before treatment.
     # The controls are drawn as their average in each period, weighted by their numbers of
     # observations in the two periods (the weights of didint()) or equally, or as one line per
     # control region.
@@ -671,13 +671,13 @@ function changes_layout(plot::DiDIntPlot, plot_type, treated, ccc, controls, wei
     series = empty_series()
     vlines = DataFrame(panel = Int[], x = Int[])
     panel_titles = String[]
-    for s in by_treatment_time(plot, treated), option in options
+    for r in by_treatment_time(plot, treated), option in options
         option_rows = isnothing(option) ? rows : rows[rows.ccc .== option, :]
-        region_rows = sort(option_rows[option_rows[!, treated_column] .== s, :], :period)
-        own = region_rows[region_rows.region .== s, :]
-        others = region_rows[region_rows.region .!= s, :]
+        region_rows = sort(option_rows[option_rows[!, treated_column] .== r, :], :period)
+        own = region_rows[region_rows.region .== r, :]
+        others = region_rows[region_rows.region .!= r, :]
         nrow(own) == 0 && continue
-        push!(panel_titles, grid_panel_title(plot, s, option, length(options)))
+        push!(panel_titles, grid_panel_title(plot, r, option, length(options)))
         panel = length(panel_titles)
         line(periods, values) = long ? with_base_period(Int.(periods), Float64.(values), first(own.base_period)) : (periods, values)
         if controls == "average"
@@ -692,7 +692,7 @@ function changes_layout(plot::DiDIntPlot, plot_type, treated, ccc, controls, wei
                 add_line!(series, panel, c, "Control regions", :control, 0, line(control_rows.period, control_rows.delta)...)
             end
         end
-        add_line!(series, panel, s, "Treated region", :treated, 1, line(own.period, own.delta)...)
+        add_line!(series, panel, r, "Treated region", :treated, 1, line(own.period, own.delta)...)
         push!(vlines, (panel = panel, x = first(own.treat_period)))
     end
     isempty(panel_titles) && error("No data of plot_type = \"$plot_type\" for the selected treated regions.")

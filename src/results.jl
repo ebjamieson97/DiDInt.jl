@@ -28,10 +28,10 @@ estimates. Its fields hold the estimates as tables:
   weighted equally (`weighting = "none"` or `"diff"`). Under common adoption (every treated region treated
   at the same time) the estimate is a single regression without sub-aggregates, and `sub` has no rows
   unless a policy aggregation is used.
-- `att_st::DataFrame`: the ATT of each treated region (`region`) in each period (`t`) from its treatment time
+- `att_rt::DataFrame`: the ATT of each treated region (`region`) in each period (`t`) from its treatment time
   (`gvar`) on, from which every other estimate is computed, with the number of control regions behind it
   (`n_controls`) and the treated region's numbers of observations (`n_t` in period `t`; `n` in period `t`
-  and in the period before treatment, `r1`, together). It is empty under common adoption.
+  and in the period before treatment, `g1`, together). It is empty under common adoption.
 - `specs::NamedTuple`: the specification that was estimated (`agg`, `ccc`, `weighting`, `nperm`, `seed`,
   the period length and date range, and so on). `adoption` is `"common"` or `"staggered"`; under common
   adoption `agg` is `"none"`, or `"policy"` with a policy aggregation.
@@ -61,7 +61,7 @@ DataFrame(result)      # everything in one wide table
 struct DiDIntResult
     agg::DataFrame
     sub::DataFrame
-    att_st::DataFrame
+    att_rt::DataFrame
     specs::NamedTuple
     table::DataFrame
 end
@@ -82,7 +82,7 @@ function estimate_columns(table::DataFrame, name::AbstractString, rows)
     return [Symbol(column) => Vector{Union{Missing, Float64}}(table[rows, prefix * name]) for (column, prefix) in ESTIMATE_COLUMNS]
 end
 
-function DiDIntResult(table::DataFrame, att_st::DataFrame, specs::NamedTuple)
+function DiDIntResult(table::DataFrame, att_rt::DataFrame, specs::NamedTuple)
 
     # Arrange the wide table of results (one row per sub-aggregate, top-level estimates on the
     # first row or on the first row of each policy) into the tables of a DiDIntResult
@@ -94,7 +94,7 @@ function DiDIntResult(table::DataFrame, att_st::DataFrame, specs::NamedTuple)
         agg = DataFrame(:estimate => ["Aggregate ATT"], estimate_columns(table, "agg_att", 1:1)...)
         sub = DataFrame([Symbol(column) => Union{Missing, Float64}[] for (column, _) in ESTIMATE_COLUMNS])
         sub.weight = Union{Missing, Float64}[]
-        return DiDIntResult(agg, sub, att_st, specs, table)
+        return DiDIntResult(agg, sub, att_rt, specs, table)
     end
     spec = SUB_AGG_SPECS[agg_option]
 
@@ -128,9 +128,9 @@ function DiDIntResult(table::DataFrame, att_st::DataFrame, specs::NamedTuple)
 
     # The ATT of each treated region and period; the policy only matters for the policy
     # aggregations. Under common adoption there are none and the table is empty.
-    att_st = (is_policy_agg(agg_option) || isempty(att_st)) ? copy(att_st) : select(att_st, Not(:policy))
+    att_rt = (is_policy_agg(agg_option) || isempty(att_rt)) ? copy(att_rt) : select(att_rt, Not(:policy))
 
-    return DiDIntResult(agg, sub, att_st, specs, table)
+    return DiDIntResult(agg, sub, att_rt, specs, table)
 end
 
 
@@ -143,7 +143,7 @@ const MODEL_LABELS = Dict("hom" => "Homogeneous DID-INT", "region" => "Region-Va
                           "int" => "Two-Way DID-INT")
 
 const GROUP_LABELS = Dict("cohort" => "treatment time", "simple" => "treatment time and period",
-                          "region" => "treated region", "sgt" => "treated region and period",
+                          "region" => "treated region", "rgt" => "treated region and period",
                           "time" => "periods since treatment", "calendar" => "period",
                           "policy" => "policy", "policy_gt" => "policy, treatment time and period",
                           "policy_cohort" => "policy and treatment time", "policy_calendar" => "policy and period",

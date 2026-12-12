@@ -17,7 +17,7 @@ const COMMON_YEAR = 2005
 const COMMON_COVARIATES = ["x1", "x2"]
 # Policy A: s01 and s02; policy B: s03 and s04
 const COMMON_POLICIES = ["A", "A", "B", "B"]
-const COMMON_AGGS = ["cohort", "simple", "region", "sgt", "time", "calendar"]
+const COMMON_AGGS = ["cohort", "simple", "region", "rgt", "time", "calendar"]
 
 silently(f) = Base.CoreLogging.with_logger(f, Base.CoreLogging.NullLogger())
 
@@ -38,7 +38,7 @@ function reference_first_stage(data, ccc, covariates)
     cells = unique(data[:, [:region, :year]])
     sort!(cells, [:region, :year])
     cell_of = Dict((cells.region[i], cells.year[i]) => i for i in 1:nrow(cells))
-    row_cell = [cell_of[(r.region, r.year)] for r in eachrow(data)]
+    row_cell = [cell_of[(row.region, row.year)] for row in eachrow(data)]
     dummies = [Float64(row_cell[i] == k) for i in 1:nrow(data), k in 1:nrow(cells)]
     X = isempty(covariates) ? zeros(nrow(data), 0) : Matrix{Float64}(data[:, covariates])
     cells.xbar = [vec(mean(X[row_cell .== k, :], dims = 1)) for k in 1:nrow(cells)]
@@ -92,7 +92,7 @@ end
 function reference_second_stage(cells, treated, year, ccc; weighted, hc = "hc1")
     regions, years = unique(cells.region), sort(unique(cells.year))
     D = Float64.(in.(cells.region, Ref(treated)) .& (cells.year .>= year))
-    X = hcat([Float64(r == s) for r in cells.region, s in regions], [Float64(t == u) for t in cells.year, u in years[2:end]], D)
+    X = hcat([Float64(label == r) for label in cells.region, r in regions], [Float64(t == u) for t in cells.year, u in years[2:end]], D)
     v = reference_outcomes(cells, treated, year, ccc; weighted = weighted)
     return weighted ? DiDInt.final_regression_results(X, v; W = Float64.(cells.n), hc = hc) :
                       DiDInt.final_regression_results(X, v; hc = hc)
@@ -128,7 +128,7 @@ end
 @testset "An unbalanced panel matches the dense regression" begin
     # Regions that miss periods, before and after treatment, among the treated and the controls
     missing_cells = [("s01", 2002), ("s02", 2007), ("s03", 2005), ("s06", 2001), ("s06", 2008), ("s09", 2005), ("s11", 2003)]
-    data = filter(r -> !((r.region, r.year) in missing_cells), COMMON_PANEL)
+    data = filter(row -> !((row.region, row.year) in missing_cells), COMMON_PANEL)
     for (ccc, covariates) in [("int", COMMON_COVARIATES), ("hom", COMMON_COVARIATES), ("int", String[])], weighting in ["both", "none"]
         cells = reference_first_stage(data, ccc, covariates)
         expected = reference_second_stage(cells, COMMON_TREATED, COMMON_YEAR, ccc; weighted = weighting != "none")
@@ -144,10 +144,10 @@ end
     # region effects, period effects and the treatment indicator (the UN-DID paper, Section
     # 5.1), whether or not every region is observed in every period
     missing_cells = [("s01", 2002), ("s02", 2007), ("s06", 2001), ("s09", 2005)]
-    for data in (COMMON_PANEL, filter(r -> !((r.region, r.year) in missing_cells), COMMON_PANEL))
+    for data in (COMMON_PANEL, filter(row -> !((row.region, row.year) in missing_cells), COMMON_PANEL))
         regions, years = unique(data.region), sort(unique(data.year))
         D = Float64.(in.(data.region, Ref(COMMON_TREATED)) .& (data.year .>= COMMON_YEAR))
-        X = hcat([Float64(r == s) for r in data.region, s in regions], [Float64(t == u) for t in data.year, u in years[2:end]], D)
+        X = hcat([Float64(label == r) for label in data.region, r in regions], [Float64(t == u) for t in data.year, u in years[2:end]], D)
         pooled = (X \ Float64.(data.y))[end]
         for weighting in ["both", "att", "diff"]
             @test common_didint(data; weighting = weighting, nperm = 2).agg.att[1] ≈ pooled rtol = 1e-9
@@ -156,35 +156,35 @@ end
     end
 end
 
-@testset "Without weights the ATT is the mean of the ATT(s,t)'s based on the pre-treatment average" begin
-    # ATT(s,t) with every fitted outcome evaluated at xbar_{s,t} and the average of the
-    # pre-treatment periods as the base, for treated region s and period t
-    function att_st(cells, s, t, controls, year; region_weight = r -> 1.0, period_weight = y -> 1.0)
-        x = only(cells.xbar[(cells.region .== s) .& (cells.year .== t)])
+@testset "Without weights the ATT is the mean of the ATT(r,t)'s based on the pre-treatment average" begin
+    # ATT(r,t) with every fitted outcome evaluated at xbar_{r,t} and the average of the
+    # pre-treatment periods as the base, for treated region r and period t
+    function att_rt(cells, r, t, controls, year; region_weight = r -> 1.0, period_weight = y -> 1.0)
+        x = only(cells.xbar[(cells.region .== r) .& (cells.year .== t)])
         mu(j, y) = (cell = only(eachrow(cells[(cells.region .== j) .& (cells.year .== y), :])); cell.lambda + dot(cell.gamma, x))
         pre = filter(<(year), sort(unique(cells.year)))
         base(j) = sum(period_weight(q) * mu(j, q) for q in pre) / sum(period_weight.(pre))
         change(j) = mu(j, t) - base(j)
-        return change(s) - sum(region_weight(c) * change(c) for c in controls) / sum(region_weight.(controls))
+        return change(r) - sum(region_weight(c) * change(c) for c in controls) / sum(region_weight.(controls))
     end
 
     controls = setdiff(unique(COMMON_PANEL.region), COMMON_TREATED)
     post = filter(>=(COMMON_YEAR), sort(unique(COMMON_PANEL.year)))
     for (ccc, covariates) in [("int", COMMON_COVARIATES), ("int", String[]), ("time", COMMON_COVARIATES)]
         cells = reference_first_stage(COMMON_PANEL, ccc, covariates)
-        expected = mean(att_st(cells, s, t, controls, COMMON_YEAR) for s in COMMON_TREATED, t in post)
+        expected = mean(att_rt(cells, r, t, controls, COMMON_YEAR) for r in COMMON_TREATED, t in post)
         @test common_didint(covariates = covariates, ccc = ccc, weighting = "none", nperm = 2).agg.att[1] ≈ expected rtol = 1e-9
     end
 
     # With one pre-treatment period that base is the period before treatment, the base of the
     # staggered case
-    one_pre = filter(r -> r.year >= COMMON_YEAR - 1, COMMON_PANEL)
+    one_pre = filter(row -> row.year >= COMMON_YEAR - 1, COMMON_PANEL)
     cells = reference_first_stage(one_pre, "int", COMMON_COVARIATES)
-    expected = mean(att_st(cells, s, t, controls, COMMON_YEAR) for s in COMMON_TREATED, t in post)
+    expected = mean(att_rt(cells, r, t, controls, COMMON_YEAR) for r in COMMON_TREATED, t in post)
     @test common_didint(one_pre; covariates = COMMON_COVARIATES, weighting = "none", nperm = 2).agg.att[1] ≈ expected rtol = 1e-9
 
     # Weights that are a region factor times a period factor: the weighted regression is the
-    # weighted mean of ATT(s,t)'s whose bases and control means carry the same weights
+    # weighted mean of ATT(r,t)'s whose bases and control means carry the same weights
     rng = Xoshiro(20261207)
     region_factor = Dict("r$j" => [1, 2, 3, 2, 1, 3][j] for j in 1:6)
     period_factor = Dict(2001 => 2, 2002 => 4, 2003 => 3, 2004 => 2, 2005 => 5)
@@ -193,9 +193,9 @@ end
     data.y = data.y_base .+ (0.2 .+ 0.1 .* (data.year .- 2000)) .* data.x1 .+ 0.5 .* (in.(data.region, Ref(["r1", "r2"])) .& (data.year .>= 2004))
     treated, controls = ["r1", "r2"], ["r3", "r4", "r5", "r6"]
     cells = reference_first_stage(data, "int", ["x1"])
-    weights = [region_factor[s] * period_factor[t] for s in treated, t in [2004, 2005]]
-    atts = [att_st(cells, s, t, controls, 2004; region_weight = c -> region_factor[c], period_weight = q -> period_factor[q])
-            for s in treated, t in [2004, 2005]]
+    weights = [region_factor[r] * period_factor[t] for r in treated, t in [2004, 2005]]
+    atts = [att_rt(cells, r, t, controls, 2004; region_weight = c -> region_factor[c], period_weight = q -> period_factor[q])
+            for r in treated, t in [2004, 2005]]
     result = common_didint(data; treated = treated, year = 2004, covariates = ["x1"], weighting = "both", nperm = 2)
     @test result.agg.att[1] ≈ sum(weights .* atts) / sum(weights) rtol = 1e-9
 end
@@ -249,7 +249,7 @@ end
     @test result.agg.estimate == ["Aggregate ATT"]
     @test nrow(result.sub) == 0
     @test names(result.sub) == ["att", "se", "pval", "jknife_se", "jknife_pval", "ri_pval", "weight"]
-    @test isempty(result.att_st)
+    @test isempty(result.att_rt)
     @test coef(result) == [result.agg.att[1]]
     @test stderror(result) == [result.agg.se[1]]
     @test stderror(result; type = :jackknife) == [result.agg.jknife_se[1]]
@@ -301,7 +301,7 @@ end
     few_treated = @test_logs (:warn, r"Need at least 2 treated regions and 2 control regions") match_mode = :any DiDInt.didint(
         "y", "region", "year", COMMON_PANEL; treated_regions = "s01", treatment_times = COMMON_YEAR, seed = 1, nperm = 399)
     @test ismissing(few_treated.agg.jknife_se[1]) && ismissing(few_treated.agg.jknife_pval[1])
-    one_control = filter(r -> r.region in vcat(COMMON_TREATED, "s05"), COMMON_PANEL)
+    one_control = filter(row -> row.region in vcat(COMMON_TREATED, "s05"), COMMON_PANEL)
     @test ismissing(common_didint(one_control; nperm = 2).agg.jknife_se[1])
 end
 
@@ -334,7 +334,7 @@ end
           DiDInt.ri_pvalue(placebos, smoothed.agg.att[1])
 
     # A region without data before the treatment time could not be treated: no randomization inference
-    no_pre = filter(r -> !(r.region == "s07" && r.year < COMMON_YEAR), COMMON_PANEL)
+    no_pre = filter(row -> !(row.region == "s07" && row.year < COMMON_YEAR), COMMON_PANEL)
     result = @test_logs (:warn, r"Randomization inference cannot be performed") match_mode = :any DiDInt.didint(
         "y", "region", "year", no_pre; treated_regions = COMMON_TREATED, treatment_times = COMMON_YEAR, seed = 1, nperm = 399)
     @test ismissing(result.agg.ri_pval[1])
@@ -347,7 +347,7 @@ end
 @testset "Policy aggregations: one regression per policy" begin
     regions = sort(unique(COMMON_PANEL.region))
     policy_of = Dict(zip(COMMON_TREATED, COMMON_POLICIES))
-    treated_of(p) = [s for s in COMMON_TREATED if policy_of[s] == p]
+    treated_of(p) = [r for r in COMMON_TREATED if policy_of[r] == p]
     # The cells of a policy's regression: its treated regions and the controls
     policy_cells(cells, p) = cells[.!in.(cells.region, Ref(setdiff(COMMON_TREATED, treated_of(p)))), :]
 
@@ -358,7 +358,7 @@ end
         result = common_didint(covariates = covariates, ccc = ccc, weighting = weighting, agg = "policy", treated_policies = COMMON_POLICIES)
         @test result.specs.agg == "policy" && result.specs.adoption == "common"
         @test result.agg.estimate == ["Policy A", "Policy B"]
-        @test isempty(result.att_st)
+        @test isempty(result.att_rt)
         for (i, p) in enumerate(["A", "B"])
             @test result.agg.att[i] ≈ expected[p]["beta_hat"] rtol = 1e-9
             @test result.agg.se[i] ≈ expected[p]["beta_hat_se"] rtol = 1e-8
@@ -396,7 +396,7 @@ end
     end
 
     # Randomization inference moves a region's policy with its treatment
-    code = [get(Dict("A" => 1, "B" => 2), get(policy_of, s, ""), 0) for s in regions]
+    code = [get(Dict("A" => 1, "B" => 2), get(policy_of, r, ""), 0) for r in regions]
     _, P, _ = DiDInt.ri_assignment_draws(Int.(code .> 0), code, 199, Xoshiro(1234))
     placebo(b, p) = reference_att(cells[.!in.(cells.region, Ref(regions[(P[b, :] .!= p) .& (P[b, :] .> 0)])), :], regions[P[b, :] .== p],
                                   COMMON_YEAR, "int"; weighted = true)
@@ -418,7 +418,7 @@ end
 @testset "Two regions and two periods: the edge-case standard error" begin
     # One treated region, one control, one period before treatment and one after: the regression
     # fits its four cells exactly, and its ATT is the difference in differences of the lambdas
-    data = filter(r -> r.region in ["s01", "s05"] && r.year in [2004, 2005], COMMON_PANEL)
+    data = filter(row -> row.region in ["s01", "s05"] && row.year in [2004, 2005], COMMON_PANEL)
     for (ccc, covariates) in [("int", COMMON_COVARIATES), ("hom", COMMON_COVARIATES), ("int", String[])], weighting in ["both", "none"]
         plain = common_didint(data; treated = ["s01"], covariates = covariates, ccc = ccc, weighting = weighting, nperm = 2)
         edge = common_didint(data; treated = ["s01"], covariates = covariates, ccc = ccc, weighting = weighting, nperm = 2, edgecase = true)
@@ -433,18 +433,18 @@ end
         @test ismissing(edge.agg.pval[1])
     end
 
-    # The standard error is the one that the same four cells give as an ATT(s,t)
+    # The standard error is the one that the same four cells give as an ATT(r,t)
     stage = silently() do
         prepared, dates, time_to_index = first_stage_inputs(data)
         lambda_df, vcov_lambda, fit = DiDInt.first_stage(prepared, "hom", COMMON_COVARIATES, "hc1", true; treated_regions = ["s01"], common_adoption = true)
         diff_df, _ = DiDInt.construct_diff_df(lambda_df, ["s01"], [Date(2005)], time_to_index, dates, false, prepared)
-        DiDInt.build_att_st(diff_df, "both", "hc1", vcov_lambda)
+        DiDInt.build_att_rt(diff_df, "both", "hc1", vcov_lambda)
     end
     edge = common_didint(data; treated = ["s01"], covariates = COMMON_COVARIATES, ccc = "hom", nperm = 2, edgecase = true)
     @test edge.agg.se[1] ≈ only(stage.se) rtol = 1e-10
 
     # With more periods the regression has residuals and edgecase changes nothing
-    more = filter(r -> r.region in ["s01", "s05"], COMMON_PANEL)
+    more = filter(row -> row.region in ["s01", "s05"], COMMON_PANEL)
     @test isequal(DataFrame(common_didint(more; treated = ["s01"], covariates = COMMON_COVARIATES, nperm = 2, edgecase = true)),
                   DataFrame(common_didint(more; treated = ["s01"], covariates = COMMON_COVARIATES, nperm = 2)))
 end
@@ -484,12 +484,12 @@ end
     # ccc = "add": a covariate that only varies between the cells of one region leaves that
     # region's slope undetermined, and the ATT with it
     data = copy(COMMON_PANEL)
-    data.z = [r.region == "s01" ? (r.year - 2000.0)^2 : r.x1 for r in eachrow(data)]
+    data.z = [row.region == "s01" ? (row.year - 2000.0)^2 : row.x1 for row in eachrow(data)]
     warns(r"Under ccc = \"add\".*The ATT estimate is affected: it depends on the solution used\. Covariates involved: z\.", data;
           covariates = ["z"], ccc = "add")
     # A covariate that is constant within a region and over time shifts all of its lambdas
     # alike, which the region effect absorbs: nothing is said
-    data.z = [r.region == "s01" ? 3.0 : r.x1 for r in eachrow(data)]
+    data.z = [row.region == "s01" ? 3.0 : row.x1 for row in eachrow(data)]
     silent(data; covariates = ["z"], ccc = "add")
 end
 
@@ -497,17 +497,17 @@ end
 
 @testset "The projection on region and period effects" begin
     rng = Xoshiro(7)
-    S, T = 9, 6
-    W = rand(rng, S, T) .+ 0.5
+    R, T = 9, 6
+    W = rand(rng, R, T) .+ 0.5
     W[2, 3] = 0; W[5, 1] = 0; W[5, 6] = 0; W[8, 2] = 0
-    Y = randn(rng, S, T)
+    Y = randn(rng, R, T)
     treated = [true, true, true, false, false, false, false, false, false]
     D = Float64.(treated .* ((1:T)' .>= 4))
     projection = DiDInt.two_way_projection(W)
 
     # Dense counterpart: one row per cell with weight
     used = findall(>(0), W)
-    Z = hcat([Float64(cell[1] == j) for cell in used, j in 1:S], [Float64(cell[2] == t) for cell in used, t in 2:T])
+    Z = hcat([Float64(cell[1] == j) for cell in used, j in 1:R], [Float64(cell[2] == t) for cell in used, t in 2:T])
     sw = sqrt.(W[used])
     fitted = Z * ((sw .* Z) \ (sw .* Y[used]))
     @test DiDInt.fixed_effects_fit(projection, Y)[used] ≈ fitted
@@ -528,10 +528,10 @@ end
     @test DiDInt.fixed_effects_fit(split, Y2)[4:6, 4:6] ≈ block_fit(4:6)
 
     # Not identified: no control region, no cell before treatment, or no treated cell
-    all_treated = Float64.(trues(S) .* ((1:T)' .>= 4))
+    all_treated = Float64.(trues(R) .* ((1:T)' .>= 4))
     @test isnan(DiDInt.second_stage_coefficient(projection, Y, all_treated))
     @test isnan(DiDInt.second_stage_coefficient(projection, Y, Float64.(treated .* trues(T)')))
-    @test isnan(DiDInt.second_stage_coefficient(projection, Y, zeros(S, T)))
+    @test isnan(DiDInt.second_stage_coefficient(projection, Y, zeros(R, T)))
 
     # The share of the treatment indicator that the region and period effects leave unexplained
     # is far from the tolerance on both sides: rounding error where it is not identified, and

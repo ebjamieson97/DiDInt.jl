@@ -56,14 +56,14 @@ function common_adoption_cells(lambda_df::DataFrame, data_copy, treatment_time::
     # `integration`, their slopes and covariate means into the matrices of CommonAdoptionCells
     regions = String.(unique(lambda_df.region))
     periods = sort(unique(lambda_df.time))
-    region_row = Dict(s => i for (i, s) in enumerate(regions))
+    region_row = Dict(r => i for (i, r) in enumerate(regions))
     period_column = Dict(t => i for (i, t) in enumerate(periods))
-    S, T = length(regions), length(periods)
+    R, T = length(regions), length(periods)
     p = isnothing(integration) ? 0 : length(integration.covariates)
 
-    observed = falses(S, T)
-    lambda = zeros(S, T); n = zeros(S, T); lambda_index = zeros(Int, S, T)
-    slopes = zeros(S, T, p); xbar = zeros(S, T, p)
+    observed = falses(R, T)
+    lambda = zeros(R, T); n = zeros(R, T); lambda_index = zeros(Int, R, T)
+    slopes = zeros(R, T, p); xbar = zeros(R, T, p)
     for row in eachrow(lambda_df)
         j, t = region_row[row.region], period_column[row.time]
         observed[j, t] = true
@@ -101,11 +101,11 @@ treatment_indicator(cells::CommonAdoptionCells, treated::AbstractVector{Bool}) =
 #   beta = sum_{j,t} w_{j,t} Dres_{j,t} v_{j,t} / sum_{j,t} w_{j,t} Dres_{j,t} D_{j,t},   #
 # where Dres is what is left of D after the weighted projection on the region and period  #
 # effects. That projection solves the normal equations                                    #
-#   r_j alpha_j + sum_t w_{j,t} theta_t = sum_t w_{j,t} y_{j,t}      (one per region)     #
+#   a_j alpha_j + sum_t w_{j,t} theta_t = sum_t w_{j,t} y_{j,t}      (one per region)     #
 #   sum_j w_{j,t} alpha_j + c_t theta_t = sum_j w_{j,t} y_{j,t}      (one per period)     #
-# with r_j and c_t the sums of the weights of a region and of a period. Eliminating the   #
-# alphas leaves a system in the thetas alone, H theta = b with H = C - W' R^-1 W, of the  #
-# size of the number of periods.                                                          #
+# with a_j and c_t the sums of the weights of a region and of a period. Eliminating the   #
+# alphas leaves a system in the thetas alone, H theta = b with                            #
+# H = diag(c) - W' diag(1/a) W, of the size of the number of periods.                     #
 ###########################################################################################
 
 # The weighted projection on region and period effects for the cell weights W (regions x
@@ -117,33 +117,33 @@ treatment_indicator(cells::CommonAdoptionCells, treated::AbstractVector{Bool}) =
 # and period effects: regions + periods - groups.
 struct TwoWayProjection
     W::Matrix{Float64}
-    inverse_region_weight::Vector{Float64}     # 1 / r_j, 0 for a region without cells
+    inverse_region_weight::Vector{Float64}     # 1 / a_j, 0 for a region without cells
     free::Vector{Int}
     H::Union{LU{Float64, Matrix{Float64}, Vector{Int}}, Nothing}     # factorization of H over the free periods
     n_effects::Int
 end
 
 function two_way_projection(W::AbstractMatrix{Float64})
-    S, T = size(W)
+    R, T = size(W)
     region_weight = vec(sum(W, dims = 2))
     period_weight = vec(sum(W, dims = 1))
-    inverse_region_weight = [r > 0 ? 1 / r : 0.0 for r in region_weight]
+    inverse_region_weight = [weight > 0 ? 1 / weight : 0.0 for weight in region_weight]
 
-    # Groups of linked regions and periods (union-find over the nodes 1..S for the regions and
-    # S+1..S+T for the periods, with a link for every cell that has weight)
-    parent = collect(1:(S + T))
+    # Groups of linked regions and periods (union-find over the nodes 1..R for the regions and
+    # R+1..R+T for the periods, with a link for every cell that has weight)
+    parent = collect(1:(R + T))
     function root(node)
         while parent[node] != node
             node = parent[node]
         end
         return node
     end
-    for t in 1:T, j in 1:S
-        W[j, t] > 0 && (parent[root(j)] = root(S + t))
+    for t in 1:T, j in 1:R
+        W[j, t] > 0 && (parent[root(j)] = root(R + t))
     end
 
     # The first period of every group is its reference period; the others are free
-    period_groups = [root(S + t) for t in 1:T]
+    period_groups = [root(R + t) for t in 1:T]
     free = [t for t in 1:T if period_weight[t] > 0 && findfirst(==(period_groups[t]), period_groups) != t]
     n_groups = length(unique(period_groups[period_weight .> 0]))
     n_effects = count(>(0), region_weight) + count(>(0), period_weight) - n_groups
@@ -251,7 +251,7 @@ function fixed_effects_leverage(projection::TwoWayProjection)
     # Leverage of every cell in the weighted regression on region and period effects alone:
     # w_{j,t} z' (Z'WZ)^- z for the cell's row z of dummies. With G the inverse of H over the
     # free periods (zero elsewhere), the blocks of the inverse of the normal equations give
-    #   z' (Z'WZ)^- z = 1/r_j + (W G W')_{jj} / r_j^2 - 2 (W G)_{j,t} / r_j + G_{t,t}.
+    #   z' (Z'WZ)^- z = 1/a_j + (W G W')_{jj} / a_j^2 - 2 (W G)_{j,t} / a_j + G_{t,t}.
     W = projection.W
     T = size(W, 2)
     G = zeros(T, T)
@@ -259,8 +259,8 @@ function fixed_effects_leverage(projection::TwoWayProjection)
         G[projection.free, projection.free] = inv(projection.H)
     end
     WG = W * G
-    rinv = projection.inverse_region_weight
-    return W .* (rinv .+ rinv .^ 2 .* vec(sum(WG .* W, dims = 2)) .- 2 .* rinv .* WG .+ diag(G)')
+    ainv = projection.inverse_region_weight
+    return W .* (ainv .+ ainv .^ 2 .* vec(sum(WG .* W, dims = 2)) .- 2 .* ainv .* WG .+ diag(G)')
 end
 
 
@@ -270,30 +270,30 @@ end
 
 function treated_covariate_means(cells::CommonAdoptionCells, treated::AbstractVector{Bool}, weighted::Bool)
 
-    # Averages of the covariate means xbar_{s,t} of the treated regions' post-treatment cells,
+    # Averages of the covariate means xbar_{r,t} of the treated regions' post-treatment cells,
     # weighted by the cells' observations if `weighted` and equally otherwise:
-    #   own[s, :]        over the post-treatment periods of treated region s
+    #   own[r, :]        over the post-treatment periods of treated region r
     #   by_period[t, :]  over the treated regions, in post-treatment period t
     #   pooled           over all of those cells
     # A treated region without a post-treatment cell, and a period without a treated cell, get
     # the pooled means.
-    S, T = size(cells.lambda)
+    R, T = size(cells.lambda)
     p = size(cells.xbar, 3)
     weight = weighted ? cells.n : Float64.(cells.observed)
-    own = zeros(S, p); by_period = zeros(T, p); pooled = zeros(p)
-    own_weight = zeros(S); period_weight = zeros(T)
-    for t in findall(cells.post), s in findall(treated)
-        cells.observed[s, t] || continue
-        x = view(cells.xbar, s, t, :)
-        own[s, :] .+= weight[s, t] .* x
-        by_period[t, :] .+= weight[s, t] .* x
-        pooled .+= weight[s, t] .* x
-        own_weight[s] += weight[s, t]
-        period_weight[t] += weight[s, t]
+    own = zeros(R, p); by_period = zeros(T, p); pooled = zeros(p)
+    own_weight = zeros(R); period_weight = zeros(T)
+    for t in findall(cells.post), r in findall(treated)
+        cells.observed[r, t] || continue
+        x = view(cells.xbar, r, t, :)
+        own[r, :] .+= weight[r, t] .* x
+        by_period[t, :] .+= weight[r, t] .* x
+        pooled .+= weight[r, t] .* x
+        own_weight[r] += weight[r, t]
+        period_weight[t] += weight[r, t]
     end
     pooled ./= sum(own_weight)
-    for s in 1:S
-        own[s, :] = own_weight[s] > 0 ? own[s, :] ./ own_weight[s] : pooled
+    for r in 1:R
+        own[r, :] = own_weight[r] > 0 ? own[r, :] ./ own_weight[r] : pooled
     end
     for t in 1:T
         by_period[t, :] = period_weight[t] > 0 ? by_period[t, :] ./ period_weight[t] : pooled
@@ -320,13 +320,13 @@ function second_stage_outcomes(cells::CommonAdoptionCells, treated::AbstractVect
     #   mu_{j,t}(x) = lambda_{j,t} + gamma_{j,t}' x
     # at covariate means of the treated regions after treatment, so that every comparison is
     # made for the population of the treated regions (Karim & Webb 2025, eqs. 46-47):
-    #   treated region s, t >= g:   x = xbar_{s,t}, which gives the cell's mean outcome
-    #   treated region s, t <  g:   x = the average of xbar_{s,t'} over s's periods t' >= g
-    #   control region,   t >= g:   x = the average of xbar_{s,t} over the treated regions s
-    #   control region,   t <  g:   x = the average of xbar_{s,t'} over all treated cells
+    #   treated region r, t >= g:   x = xbar_{r,t}, which gives the cell's mean outcome
+    #   treated region r, t <  g:   x = the average of xbar_{r,t'} over r's periods t' >= g
+    #   control region,   t >= g:   x = the average of xbar_{r,t} over the treated regions r
+    #   control region,   t <  g:   x = the average of xbar_{r,t'} over all treated cells
     # Each cell gets the average of the covariate means it is compared at. As mu is linear in
     # x, without weights and with every region observed in every period beta is then exactly
-    # the mean over treated regions s and periods t >= g of the integrated ATT(s,t) that takes
+    # the mean over treated regions r and periods t >= g of the integrated ATT(r,t) that takes
     # the average of the pre-treatment periods as its base.
     size(cells.slopes, 3) == 0 && return cells.lambda
     means = treated_covariate_means(cells, treated .& included, weighted)
@@ -450,18 +450,18 @@ function two_by_two_se(cells::CommonAdoptionCells, treated::AbstractVector{Bool}
     # Edge-case standard error under common adoption. With one treated region, one control
     # region, one period before treatment and one after, the regression has four cells and
     # four coefficients and leaves no residuals. Its beta is then the difference in differences
-    # of the four cells, the ATT(s,t) of the staggered case, and its variance can be recovered
+    # of the four cells, the ATT(r,t) of the staggered case, and its variance can be recovered
     # from the first stage in the same way (see edge_case_se and edge_case_se_integrated).
     # Returns missing in any other case, and without the first-stage covariances (edgecase = false).
     isnothing(vcov_lambda) && return missing
-    s, c = findall(treated), findall(controls)
-    (length(s) == 1 && length(c) == 1 && length(cells.periods) == 2 && count(cells.post) == 1) || return missing
-    all(cells.observed[[s[1], c[1]], :]) || return missing
+    r, c = findall(treated), findall(controls)
+    (length(r) == 1 && length(c) == 1 && length(cells.periods) == 2 && count(cells.post) == 1) || return missing
+    all(cells.observed[[r[1], c[1]], :]) || return missing
     pre, post = findfirst(.!cells.post), findfirst(cells.post)
     if isnothing(integration)
-        return edge_case_se([(cells.lambda_index[j, pre], cells.lambda_index[j, post]) for j in (s[1], c[1])], vcov_lambda)
+        return edge_case_se([(cells.lambda_index[j, pre], cells.lambda_index[j, post]) for j in (r[1], c[1])], vcov_lambda)
     end
-    return edge_case_se_integrated(integration, cells.regions[s[1]], cells.regions[c[1]], cells.periods[post], cells.periods[pre])
+    return edge_case_se_integrated(integration, cells.regions[r[1]], cells.regions[c[1]], cells.periods[post], cells.periods[pre])
 end
 
 
@@ -490,15 +490,15 @@ function common_adoption_jackknife(results::DataFrame, cells::CommonAdoptionCell
     end
 
     weighted = weighting != "none"
-    S, n_policies = length(cells.regions), length(policy_names)
-    policy_jacks = fill(NaN, S, n_policies)
-    top_jacks = fill(NaN, S)
-    for h in 1:S
+    R, n_policies = length(cells.regions), length(policy_names)
+    policy_jacks = fill(NaN, R, n_policies)
+    top_jacks = fill(NaN, R)
+    for h in 1:R
         if isnothing(refit)
             policy_jacks[h, :], top_jacks[h] = common_adoption_estimates(cells, policy_code, n_policies, weighted, policy.weighting;
-                                                                         active = (1:S) .!= h)
+                                                                         active = (1:R) .!= h)
         else
-            policy_jacks[h, :], top_jacks[h] = common_adoption_estimates(refit(h), policy_code[(1:S) .!= h], n_policies, weighted,
+            policy_jacks[h, :], top_jacks[h] = common_adoption_estimates(refit(h), policy_code[(1:R) .!= h], n_policies, weighted,
                                                                          policy.weighting)
         end
     end
@@ -602,7 +602,7 @@ function dropped_covariate_cells(fit::CovariateFit, cells::CommonAdoptionCells, 
     # in the cell (false).
     effects = NamedTuple{(:cell, :covariates, :collinear), Tuple{Tuple{String, Date}, Vector{String}, Vector{Bool}}}[]
     isempty(fit.null_space) && return effects
-    region_row = Dict(s => i for (i, s) in enumerate(cells.regions))
+    region_row = Dict(r => i for (i, r) in enumerate(cells.regions))
     period_column = Dict(t => i for (i, t) in enumerate(cells.periods))
     controls = policy_code .== 0
     for p in 1:n_policies
@@ -656,21 +656,21 @@ function warn_additive_identification_common(fit::CovariateFit, cells::CommonAdo
     # when no direction changes an estimate by more than IDENTIFICATION_RTOL times the largest
     # shift of a lambda.
     isempty(fit.lambda_shifts) && return nothing
-    region_row = Dict(s => i for (i, s) in enumerate(cells.regions))
+    region_row = Dict(r => i for (i, r) in enumerate(cells.regions))
     period_column = Dict(t => i for (i, t) in enumerate(cells.periods))
     controls = policy_code .== 0
     affecting = eltype(fit.lambda_shifts)[]
-    for s in fit.lambda_shifts
+    for direction in fit.lambda_shifts
         shift = zeros(size(cells.lambda))
-        for ((region, period), value) in s.shift
+        for ((region, period), value) in direction.shift
             shift[region_row[region], period_column[period]] = value
         end
         for p in 1:n_policies
             treated = policy_code .== p
             projection = two_way_projection(second_stage_weights(cells, treated .| controls, weighted))
             change = second_stage_coefficient(projection, shift, treatment_indicator(cells, treated))
-            if abs(change) > IDENTIFICATION_RTOL * maximum(abs, values(s.shift))
-                push!(affecting, s)
+            if abs(change) > IDENTIFICATION_RTOL * maximum(abs, values(direction.shift))
+                push!(affecting, direction)
                 break
             end
         end
@@ -700,7 +700,7 @@ function common_adoption_second_stage(lambda_df::DataFrame, covariate_fit::Covar
     cells = common_adoption_cells(lambda_df, data_copy, treatment_time; integration = integration)
     policy_names = sort(unique(String.(values(policy.labels))))
     code = Dict(name => p for (p, name) in enumerate(policy_names))
-    policy_code = [haskey(policy.labels, s) ? code[policy.labels[s]] : 0 for s in cells.regions]
+    policy_code = [haskey(policy.labels, r) ? code[policy.labels[r]] : 0 for r in cells.regions]
     weighted = weighting != "none"
 
     # Warn where the data leave the ATT undetermined, as under staggered adoption

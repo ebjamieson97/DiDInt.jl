@@ -1,12 +1,12 @@
-# The edgecase procedure: an ATT(s,t) whose regression has exactly two rows
+# The edgecase procedure: an ATT(r,t) whose regression has exactly two rows
 # (the treated region and a single control) gets its SE from the lambdas' covariance matrix
 # instead of leaving it missing. Estimates must not depend on edgecase.
-@testset "edgecase returns finite SEs for two-row ATT(s,t) regressions, with identical estimates" begin
+@testset "edgecase returns finite SEs for two-row ATT(r,t) regressions, with identical estimates" begin
     for ccc in ["int", "region", "time", "hom"]
-        # Staggered: two treated regions in different cohorts and one control, so every ATT(s,t)
-        # regression has two rows. Sub-aggregates with a single ATT(s,t) report its SE;
-        # those with several get their SE from the spread of their ATT(s,t)'s either way.
-        for agg in ["cohort", "region", "simple", "sgt", "time", "calendar"]
+        # Staggered: two treated regions in different cohorts and one control, so every ATT(r,t)
+        # regression has two rows. Sub-aggregates with a single ATT(r,t) report its SE;
+        # those with several get their SE from the spread of their ATT(r,t)'s either way.
+        for agg in ["cohort", "region", "simple", "rgt", "time", "calendar"]
             suffix = DiDInt.SUB_AGG_SPECS[agg].suffix
             sub_att = Symbol(suffix)
             sub_se = Symbol("se_" * suffix)
@@ -35,7 +35,7 @@
         # (The edge case of common adoption, two regions and two periods, is tested in
         # test_common_adoption.jl.)
         for treated_regions in [["71"], ["71", "34"]]
-            data = filter(r -> r.region ∈ [treated_regions..., EC_CONTROL], TEST_DATA_FULL)
+            data = filter(row -> row.region ∈ [treated_regions..., EC_CONTROL], TEST_DATA_FULL)
             edge = didint_table("coll", "region", "year", data;
                                  treated_regions = treated_regions, treatment_times = 1991, edgecase = true,
                                  covariates = [:male, :asian, :black], ccc = ccc, nperm = 1)

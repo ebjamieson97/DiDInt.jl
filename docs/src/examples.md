@@ -66,7 +66,7 @@ The ATT for each treated region in each period from its treatment time on, which
 every other estimate is computed from:
 
 ```@example didint
-first(result.att_st, 5)
+first(result.att_rt, 5)
 ```
 
 The estimates and standard errors are also available as vectors:
@@ -284,7 +284,7 @@ aggregate ATT does not depend on the `agg` option (see the
 with every (non-policy) `agg` option and the default weighting:
 
 ```@example didint
-aggs = ["cohort", "simple", "region", "sgt", "time", "calendar"]
+aggs = ["cohort", "simple", "region", "rgt", "time", "calendar"]
 
 results = [didint(
     "coll", "state", "year", merit;
@@ -314,7 +314,7 @@ The aggregate ATT (`agg_att`) is identical in every row. Its HC standard error a
 (`se`, `pval`) differ, as they are computed from the spread of the sub-aggregate ATTs of
 each option. The jackknife standard error and p-value do not differ: each removal of a region
 recomputes the same aggregate ATT, whatever the grouping. Neither does the randomization
-inference p-value, except under `"region"` and `"sgt"`, whose randomization inference draws
+inference p-value, except under `"region"` and `"rgt"`, whose randomization inference draws
 an additional stand-in region for each treated region (see the
 [Randomization Inference](@ref) section).
 
@@ -349,7 +349,7 @@ result_common = didint(
 )
 ```
 
-The `sub` and `att_st` tables of the result are empty, and `result_common.specs.adoption`
+The `sub` and `att_rt` tables of the result are empty, and `result_common.specs.adoption`
 is `"common"`.
 
 ### Trying a different CCC assumption
@@ -379,7 +379,7 @@ result_common_int.agg
 
 This example compares two treated regions (region `71`, treated in 1991, and region `58`,
 treated in 1993) against a single untreated control region (region `73`). With
-`agg = "sgt"`, an ATT is reported for each treated region in each period from its
+`agg = "rgt"`, an ATT is reported for each treated region in each period from its
 treatment time onwards. With only one control region, the usual standard error of each of
 these ATTs cannot be computed; setting `edgecase = true` recovers it from the first-stage
 estimates instead.
@@ -394,7 +394,7 @@ result_trio = didint(
     seed       = 1234,
     ccc        = "hom",
     covariates = [:male, :asian, :black],
-    agg        = "sgt",
+    agg        = "rgt",
     edgecase   = true
 );
 

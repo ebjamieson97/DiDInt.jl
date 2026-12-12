@@ -8,7 +8,7 @@
 using Dates
 using Statistics
 
-const INPUT_TIMES = [INTEGRATION_COHORTS[s] for s in INTEGRATION_TREATED]
+const INPUT_TIMES = [INTEGRATION_COHORTS[r] for r in INTEGRATION_TREATED]
 
 quiet_call(f) = Base.CoreLogging.with_logger(f, Base.CoreLogging.NullLogger())
 
@@ -31,23 +31,23 @@ end
     @test inexact(:unemp) || inexact(:income)
 
     for ccc in ["hom", "region", "time", "add", "int"]
-        without = input_didint(panel; ccc = ccc, agg = "sgt")
-        @test input_didint(panel; ccc = ccc, agg = "sgt", covariates = ["unemp"]).att_sgt ≈ without.att_sgt atol = 1e-10
-        @test input_didint(panel; ccc = ccc, agg = "sgt", covariates = ["unemp", "income"]).att_sgt ≈ without.att_sgt atol = 1e-10
-        base = input_didint(panel; ccc = ccc, agg = "sgt", covariates = ["x1", "x2"])
-        both = input_didint(panel; ccc = ccc, agg = "sgt", covariates = ["x1", "x2", "unemp", "income"])
-        @test both.att_sgt ≈ base.att_sgt atol = 1e-10
+        without = input_didint(panel; ccc = ccc, agg = "rgt")
+        @test input_didint(panel; ccc = ccc, agg = "rgt", covariates = ["unemp"]).att_rgt ≈ without.att_rgt atol = 1e-10
+        @test input_didint(panel; ccc = ccc, agg = "rgt", covariates = ["unemp", "income"]).att_rgt ≈ without.att_rgt atol = 1e-10
+        base = input_didint(panel; ccc = ccc, agg = "rgt", covariates = ["x1", "x2"])
+        both = input_didint(panel; ccc = ccc, agg = "rgt", covariates = ["x1", "x2", "unemp", "income"])
+        @test both.att_rgt ≈ base.att_rgt atol = 1e-10
         @test both.agg_att[1] ≈ base.agg_att[1] atol = 1e-10
     end
 
     # The estimates do not depend on edgecase either (two treated regions with different
-    # treatment times and one control, so that every ATT(s,t) has a single control)
-    trio = filter(r -> r.region in ["s01", "s03", "s06"], panel)
+    # treatment times and one control, so that every ATT(r,t) has a single control)
+    trio = filter(row -> row.region in ["s01", "s03", "s06"], panel)
     for ccc in ["hom", "region", "time"]
-        run(edgecase) = input_didint(trio; treated_regions = ["s01", "s03"], treatment_times = [2004, 2006], ccc = ccc, agg = "sgt",
+        run(edgecase) = input_didint(trio; treated_regions = ["s01", "s03"], treatment_times = [2004, 2006], ccc = ccc, agg = "rgt",
                                      covariates = ["x1", "unemp"], edgecase = edgecase)
-        @test run(true).att_sgt ≈ run(false).att_sgt atol = 1e-10
-        @test all(!ismissing, run(true).se_att_sgt) && all(ismissing, run(false).se_att_sgt)
+        @test run(true).att_rgt ≈ run(false).att_rgt atol = 1e-10
+        @test all(!ismissing, run(true).se_att_rgt) && all(ismissing, run(false).se_att_rgt)
     end
 
     # Region-period level data (one observation per cell): no covariate has within-cell
@@ -85,10 +85,10 @@ end
     @test kept_in_cell(hcat(x1_cell, Float64.(panel.x2[in_cell]))) == [1, 2]
     @test kept_in_cell(hcat(x1_cell, x1_cell .^ 2)) == [1, 2]
 
-    run(data) = input_didint(data; ccc = "int", agg = "sgt", covariates = ["cat"], ref = Dict("cat" => "u"))
+    run(data) = input_didint(data; ccc = "int", agg = "rgt", covariates = ["cat"], ref = Dict("cat" => "u"))
     shifted = copy(panel)
     shifted.y = shifted.y .+ 100
-    @test run(shifted).att_sgt ≈ run(panel).att_sgt atol = 1e-8
+    @test run(shifted).att_rgt ≈ run(panel).att_rgt atol = 1e-8
 
     # Numeric covariates with x2 an exact linear function of x1 plus a constant in one cell
     numeric = copy(INTEGRATION_PANEL)
@@ -96,23 +96,23 @@ end
     numeric.x2[in_cell] = 2 .+ 3 .* numeric.x1[in_cell]
     shifted = copy(numeric)
     shifted.y = shifted.y .+ 100
-    run_numeric(data) = input_didint(data; ccc = "int", agg = "sgt", covariates = ["x1", "x2"])
-    @test run_numeric(shifted).att_sgt ≈ run_numeric(numeric).att_sgt atol = 1e-8
+    run_numeric(data) = input_didint(data; ccc = "int", agg = "rgt", covariates = ["x1", "x2"])
+    @test run_numeric(shifted).att_rgt ≈ run_numeric(numeric).att_rgt atol = 1e-8
 
     # A cell with as many observations as coefficients before the collinear dummy is dropped
     small = panel[.!in_cell .| (cumsum(in_cell) .<= 3), :]
-    @test all(isfinite, run(small).att_sgt)
+    @test all(isfinite, run(small).att_rgt)
 end
 
 @testset "hc4 with weighted regressions and few controls" begin
-    # The single treated row of an ATT(s,t) regression has leverage 1, which rounding can put
+    # The single treated row of an ATT(r,t) regression has leverage 1, which rounding can put
     # just above 1. Its HC4 standard error is NaN, as for HC2 and HC3, and nothing errors.
     controls = ["s06", "s07", "s08", "s09", "s10", "s11", "s12"]
     for n_controls in 2:7, weighting in ["both", "none"]
-        data = filter(r -> r.region in vcat(INTEGRATION_TREATED, controls[1:n_controls]), INTEGRATION_PANEL)
-        sgt = input_didint(data; hc = "hc4", weighting = weighting, agg = "sgt")
-        @test all(isnan, sgt.se_att_sgt)
-        @test isfinite(sgt.se_agg_att[1])
+        data = filter(row -> row.region in vcat(INTEGRATION_TREATED, controls[1:n_controls]), INTEGRATION_PANEL)
+        rgt = input_didint(data; hc = "hc4", weighting = weighting, agg = "rgt")
+        @test all(isnan, rgt.se_att_rgt)
+        @test isfinite(rgt.se_agg_att[1])
         @test isfinite(input_didint(data; hc = "hc4", weighting = weighting, agg = "cohort").se_agg_att[1])
     end
 end
@@ -121,26 +121,26 @@ end
     # A region treated at or before the first period is treated throughout: it is neither a
     # treated region of the analysis nor a valid control, and its observations are dropped
     times = [2004, 2004, 2006, 2006, 2001]
-    always_treated = input_didint(; treatment_times = times, agg = "sgt")
-    without_s05 = input_didint(filter(r -> r.region != "s05", INTEGRATION_PANEL); treated_regions = INTEGRATION_TREATED[1:4],
-                               treatment_times = times[1:4], agg = "sgt")
+    always_treated = input_didint(; treatment_times = times, agg = "rgt")
+    without_s05 = input_didint(filter(row -> row.region != "s05", INTEGRATION_PANEL); treated_regions = INTEGRATION_TREATED[1:4],
+                               treatment_times = times[1:4], agg = "rgt")
     @test isequal(always_treated, without_s05)
-    as_control = input_didint(; treated_regions = INTEGRATION_TREATED[1:4], treatment_times = times[1:4], agg = "sgt")
-    @test maximum(abs.(always_treated.att_sgt .- as_control.att_sgt)) > 1e-6
+    as_control = input_didint(; treated_regions = INTEGRATION_TREATED[1:4], treatment_times = times[1:4], agg = "rgt")
+    @test maximum(abs.(always_treated.att_rgt .- as_control.att_rgt)) > 1e-6
     @test_logs (:warn, r"treated at or before the first date") match_mode = :any didint("y", "region", "year", INTEGRATION_PANEL;
         treated_regions = INTEGRATION_TREATED, treatment_times = times, nperm = 9, seed = 1234)
     # The same through start_date
-    windowed = input_didint(; start_date = 2005, agg = "sgt")
+    windowed = input_didint(; start_date = 2005, agg = "rgt")
     @test Set(windowed.region) == Set(["s03", "s04", "s05"])
-    @test isequal(windowed, input_didint(filter(r -> !(r.region in ["s01", "s02"]) && r.year >= 2005, INTEGRATION_PANEL);
-                                         treated_regions = ["s03", "s04", "s05"], treatment_times = [2006, 2006, 2007], agg = "sgt"))
+    @test isequal(windowed, input_didint(filter(row -> !(row.region in ["s01", "s02"]) && row.year >= 2005, INTEGRATION_PANEL);
+                                         treated_regions = ["s03", "s04", "s05"], treatment_times = [2006, 2006, 2007], agg = "rgt"))
 
     # A region treated after the last date is untreated throughout and serves as a control
     dated = copy(INTEGRATION_PANEL)
     dated.date = Date.(dated.year)
     run_dated(regions, dates; kwargs...) = quiet_call() do
         didint_table("y", "region", "date", dated; treated_regions = regions, treatment_times = dates, nperm = 9, seed = 1234,
-                     agg = "sgt", kwargs...)
+                     agg = "rgt", kwargs...)
     end
     dates = Date.(INPUT_TIMES)
     later = run_dated(INTEGRATION_TREATED, vcat(dates[1:4], Date(2008, 6, 1)))
@@ -169,13 +169,13 @@ end
     # Five-yearly data gives the estimates of the yearly data it was relabelled from
     relabel(year) = 2001 + 5 * (year - 2001)
     spaced = transform(INTEGRATION_PANEL, :year => ByRow(relabel) => :year)
-    yearly = input_didint(; agg = "sgt")
+    yearly = input_didint(; agg = "rgt")
     five_yearly = quiet_call() do
         didint("y", "region", "year", spaced; treated_regions = INTEGRATION_TREATED, treatment_times = relabel.(INPUT_TIMES),
-               agg = "sgt", nperm = 9, seed = 1234)
+               agg = "rgt", nperm = 9, seed = 1234)
     end
     @test five_yearly.specs.period == "5 years"
-    @test five_yearly.sub.att ≈ yearly.att_sgt atol = 1e-10
+    @test five_yearly.sub.att ≈ yearly.att_rgt atol = 1e-10
 end
 
 @testset "A treated region can only be listed once" begin
@@ -185,31 +185,31 @@ end
 
     # A gvar column that is not constant within a region
     panel = copy(INTEGRATION_PANEL)
-    panel.gvar = [get(INTEGRATION_COHORTS, s, 0) for s in panel.region]
+    panel.gvar = [get(INTEGRATION_COHORTS, r, 0) for r in panel.region]
     panel.gvar[findfirst(panel.region .== "s01")] = 2005
     @test_throws r"more than one value in the 'gvar' column" input_didint(panel; gvar = "gvar", treated_regions = nothing, treatment_times = nothing)
 end
 
 @testset "gvar columns: dates, and rows with a missing region" begin
-    reference = input_didint(; agg = "sgt")
+    reference = input_didint(; agg = "rgt")
 
     # A Date time column with a Date gvar column that is missing for never-treated regions
     panel = copy(INTEGRATION_PANEL)
     panel.date = Date.(panel.year)
-    panel.gdate = [haskey(INTEGRATION_COHORTS, s) ? Date(INTEGRATION_COHORTS[s]) : missing for s in panel.region]
+    panel.gdate = [haskey(INTEGRATION_COHORTS, r) ? Date(INTEGRATION_COHORTS[r]) : missing for r in panel.region]
     dated = quiet_call() do
-        didint_table("y", "region", "date", panel; gvar = "gdate", agg = "sgt", nperm = 9, seed = 1234)
+        didint_table("y", "region", "date", panel; gvar = "gdate", agg = "rgt", nperm = 9, seed = 1234)
     end
-    @test dated.att_sgt ≈ reference.att_sgt atol = 1e-10
+    @test dated.att_rgt ≈ reference.att_rgt atol = 1e-10
 
     # Rows with a missing region are dropped, with gvar as with treated_regions
     panel = allowmissing(copy(INTEGRATION_PANEL))
-    panel.gvar = [get(INTEGRATION_COHORTS, s, 0) for s in panel.region]
+    panel.gvar = [get(INTEGRATION_COHORTS, r, 0) for r in panel.region]
     kept = trues(nrow(panel))
     kept[1:17:end] .= false
     panel.region[.!kept] .= missing
-    with_gvar = input_didint(panel; gvar = "gvar", treated_regions = nothing, treatment_times = nothing, agg = "sgt")
-    @test with_gvar.att_sgt ≈ input_didint(INTEGRATION_PANEL[kept, :]; agg = "sgt").att_sgt atol = 1e-10
+    with_gvar = input_didint(panel; gvar = "gvar", treated_regions = nothing, treatment_times = nothing, agg = "rgt")
+    @test with_gvar.att_rgt ≈ input_didint(INTEGRATION_PANEL[kept, :]; agg = "rgt").att_rgt atol = 1e-10
 end
 
 @testset "Numbers given as floats, and date formats" begin
@@ -280,7 +280,7 @@ end
     # randomization inference is not performed.
     cohorts = Dict("s1" => 2003, "s3" => 2005)
     data = small_panel(cohorts = cohorts, effect = 1.0, noise = 0.3)
-    gap = filter(r -> !(r.region == "s1" && r.year == 2006), data)
+    gap = filter(row -> !(row.region == "s1" && row.year == 2006), data)
     @test !ismissing(quiet_didint(data, cohorts; agg = "cohort").ri_pval_agg_att[1])
     with_gap = quiet_didint(gap, cohorts; agg = "cohort")
     @test all(ismissing, with_gap.ri_pval_att_cohort) && ismissing(with_gap.ri_pval_agg_att[1]) && ismissing(with_gap.nperm[1])

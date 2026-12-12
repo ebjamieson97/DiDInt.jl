@@ -4,12 +4,12 @@
 #   Section 1: The engine's data                                                          #
 #   Section 2: Permutations of the treatment assignment                                   #
 #   Section 3: Estimates for every assignment                                             #
-#   Section 4: Randomization inference for "region" and "sgt"                              #
+#   Section 4: Randomization inference for "region" and "rgt"                              #
 #                                                                                         #
 # The jackknife and the randomization inference recompute every estimate many times: once #
 # per deleted region, once per permutation of the treatment assignment. Every estimate is  #
-# a weighted mean of ATT(s,t)'s, and for any assignment of treatment times to regions      #
-#   ATT(s,t) = Delta_{s,t} - sum_c v_c Delta_{c->s,t} / sum_c v_c                         #
+# a weighted mean of ATT(r,t)'s, and for any assignment of treatment times to regions      #
+#   ATT(r,t) = Delta_{r,t} - sum_c v_c Delta_{c->r,t} / sum_c v_c                         #
 # (Karim & Webb 2025, eq. 48) is built from first-stage quantities that do not depend on  #
 # the assignment: the lambdas, the slopes and the covariate means. The engine stores      #
 # those once, as (region x cell) matrices, and evaluates all assignments at once: one row  #
@@ -30,16 +30,16 @@ period_code(date::Date) = Dates.value(date)
 # rows of `cells`). Entries without a long difference are zero and flagged in `valid`.
 struct EngineData
     regions::Vector{String}
-    cells::DataFrame                  # gvar, t, r1, periods_post_treat of each (g,t) cell
+    cells::DataFrame                  # gvar, t, g1, periods_post_treat of each (g,t) cell
     cohort::Vector{Int}               # period code of each cell's cohort g
     period::Vector{Int}               # period code of each cell's period t
-    Dlambda::Matrix{Float64}          # intercept differences lambda_{s,t} - lambda_{s,r1}
+    Dlambda::Matrix{Float64}          # intercept differences lambda_{r,t} - lambda_{r,g1}
     Dint::Matrix{Float64}             # a region's own integrated long difference (Karim & Webb 2025, eq. 46)
-    DGamma::Vector{Matrix{Float64}}   # per cell, S x p: slope differences gamma_{s,t} - gamma_{s,r1}
-    Xb::Vector{Matrix{Float64}}       # per cell, S x p: covariate means xbar_{s,t}
+    DGamma::Vector{Matrix{Float64}}   # per cell, R x p: slope differences gamma_{r,t} - gamma_{r,g1}
+    Xb::Vector{Matrix{Float64}}       # per cell, R x p: covariate means xbar_{r,t}
     V::Matrix{Float64}                # weight v of a region's long difference as a control
-    U::Matrix{Float64}                # weight u of a region's ATT(s,t) in its sub-aggregate
-    NT::Matrix{Float64}               # n_{s,t}, which weight the sub-aggregates in the aggregate
+    U::Matrix{Float64}                # weight u of a region's ATT(r,t) in its sub-aggregate
+    NT::Matrix{Float64}               # n_{r,t}, which weight the sub-aggregates in the aggregate
     valid::BitMatrix                  # the region has a long difference in the cell
 end
 
@@ -49,18 +49,18 @@ function build_engine(long_diffs::AbstractDataFrame, cells::DataFrame, regions::
 
     # Precompute the engine's matrices from the long differences of every region in every cell.
     # `integration` is only given under ccc = "int" with covariates: for every other ccc the
-    # covariate term of the integrated long differences cancels in ATT(s,t), so DGamma and Xb
+    # covariate term of the integrated long differences cancels in ATT(r,t), so DGamma and Xb
     # stay empty and the engine skips them, which changes nothing in the results.
     lookup = long_difference_lookup(long_diffs)
-    S, K = length(regions), nrow(cells)
+    R, K = length(regions), nrow(cells)
     p = isnothing(integration) ? 0 : length(integration.covariates)
-    Dlambda = zeros(S, K); Dint = zeros(S, K); N = zeros(S, K); NT = zeros(S, K)
-    valid = falses(S, K)
-    DGamma = [zeros(S, p) for _ in 1:(p > 0 ? K : 0)]
-    Xb = [zeros(S, p) for _ in 1:(p > 0 ? K : 0)]
-    for k in 1:K, (i, s) in enumerate(regions)
-        t, r1 = cells.t[k], cells.r1[k]
-        d = get(lookup, (s, t, r1), nothing)
+    Dlambda = zeros(R, K); Dint = zeros(R, K); N = zeros(R, K); NT = zeros(R, K)
+    valid = falses(R, K)
+    DGamma = [zeros(R, p) for _ in 1:(p > 0 ? K : 0)]
+    Xb = [zeros(R, p) for _ in 1:(p > 0 ? K : 0)]
+    for k in 1:K, (i, r) in enumerate(regions)
+        t, g1 = cells.t[k], cells.g1[k]
+        d = get(lookup, (r, t, g1), nothing)
         isnothing(d) && continue
         valid[i, k] = true
         Dlambda[i, k] = d.diff
@@ -68,16 +68,16 @@ function build_engine(long_diffs::AbstractDataFrame, cells::DataFrame, regions::
         N[i, k] = d.n
         NT[i, k] = d.n_t
         if p > 0
-            DGamma[k][i, :] = integration.slopes[(s, t)] .- integration.slopes[(s, r1)]
-            Xb[k][i, :] = integration.xbar[(s, t)]
+            DGamma[k][i, :] = integration.slopes[(r, t)] .- integration.slopes[(r, g1)]
+            Xb[k][i, :] = integration.xbar[(r, t)]
             Dint[i, k] += dot(DGamma[k][i, :], Xb[k][i, :])
         end
     end
 
     # Control weights v = n under weighting = "diff"/"both", else 1, and the weights u of the
-    # ATT(s,t)'s within their sub-aggregates (see treated_unit_weights)
-    V = weighting in ["diff", "both"] ? copy(N) : ones(S, K)
-    U = reshape(treated_unit_weights(DataFrame(n_t = vec(NT)), weighting), S, K)
+    # ATT(r,t)'s within their sub-aggregates (see treated_unit_weights)
+    V = weighting in ["diff", "both"] ? copy(N) : ones(R, K)
+    U = reshape(treated_unit_weights(DataFrame(n_t = vec(NT)), weighting), R, K)
     return EngineData(String.(regions), cells, period_code.(cells.gvar), period_code.(cells.t),
                       Dlambda, Dint, DGamma, Xb, V, U, NT, valid)
 end
@@ -87,8 +87,8 @@ function assignment_row(regions::AbstractVector, treatment_time::AbstractDict, p
 
     # One assignment in the engine's coding: for each region its treatment period (NEVER_TREATED
     # if it has none) and the code of its policy (0 if it has none)
-    L = [haskey(treatment_time, s) ? period_code(treatment_time[s]) : NEVER_TREATED for s in regions]
-    P = [haskey(treatment_time, s) ? policy_code[policy_label[s]] : 0 for s in regions]
+    L = [haskey(treatment_time, r) ? period_code(treatment_time[r]) : NEVER_TREATED for r in regions]
+    P = [haskey(treatment_time, r) ? policy_code[policy_label[r]] : 0 for r in regions]
     return L, P
 end
 
@@ -206,9 +206,9 @@ function ri_assignment_draws(L_observed::AbstractVector{Int}, P_observed::Abstra
     ranks = exact ? collect(big(0):(n_alternatives - 1)) : floyd_sample(n_alternatives, nperm, rng)
     L = Matrix{Int}(undef, length(ranks), length(observed))
     P = Matrix{Int}(undef, length(ranks), length(observed))
-    for (b, r) in enumerate(ranks)
+    for (b, number) in enumerate(ranks)
         # ranks at or above the observed one are shifted past it
-        drawn = unrank_arrangement(r + (r >= observed_rank), counts)
+        drawn = unrank_arrangement(number + (number >= observed_rank), counts)
         L[b, :] = [labels[j][1] for j in drawn]
         P[b, :] = [labels[j][2] for j in drawn]
     end
@@ -222,15 +222,15 @@ end
 function engine_cell(engine::EngineData, k::Int, L::AbstractMatrix{Int}, active::Union{AbstractMatrix{Bool}, Nothing},
                      use_pre_controls::Bool)
 
-    # ATT(s,t) in cell k = (g, t), for every assignment (row of L) and every region (column)
+    # ATT(r,t) in cell k = (g, t), for every assignment (row of L) and every region (column)
     # that the assignment treats in period g. Controls are the never-treated regions and, with
     # use_pre_controls, the regions not yet treated at t. The control
-    # mean for a treated region s is a + bb' xbar_{s,t}: a is the weighted mean of the controls'
-    # intercept differences, bb that of their slope differences, so integrating over s's
+    # mean for a treated region r is a + bb' xbar_{r,t}: a is the weighted mean of the controls'
+    # intercept differences, bb that of their slope differences, so integrating over r's
     # covariates (Karim & Webb 2025, eq. 47) costs one more matrix product. `active` switches
     # regions off as treated regions and as controls (the jackknife deletions).
-    # Returns Tm, which marks the (assignment, region) pairs that have an ATT(s,t), and the
-    # ATT(s,t)'s, set to 0 where Tm is false.
+    # Returns Tm, which marks the (assignment, region) pairs that have an ATT(r,t), and the
+    # ATT(r,t)'s, set to 0 where Tm is false.
     g, t = engine.cohort[k], engine.period[k]
     valid = engine.valid[:, k]'
     controls = (use_pre_controls ? ((L .== NEVER_TREATED) .| (L .> t)) : (L .== NEVER_TREATED)) .& valid
@@ -250,7 +250,7 @@ function engine_cell(engine::EngineData, k::Int, L::AbstractMatrix{Int}, active:
         ATTst .-= bb * engine.Xb[k]'
     end
 
-    # Without a control there is no ATT(s,t)
+    # Without a control there is no ATT(r,t)
     Tm = treated .& (WC .> 0)
     return Tm, ifelse.(Tm, ATTst, 0.0)
 end
@@ -285,21 +285,21 @@ function grouped_estimates(engine::EngineData, results::DataFrame, agg::Abstract
                            policy_weighting::AbstractString)
 
     # Estimates of a cell-based aggregation ("simple", "cohort", "time", "calendar" and the
-    # policy aggregations) for every assignment. An ATT(s,t) belongs to the
+    # policy aggregations) for every assignment. An ATT(r,t) belongs to the
     # group of its cell within the policy of its region; the non-policy aggregations are the
-    # one-policy case. Per group: num = sum of u ATT(s,t), den = sum of u, nt = sum of n_t.
+    # one-policy case. Per group: num = sum of u ATT(r,t), den = sum of u, nt = sum of n_t.
     # Returns, with one row per assignment:
     #   sub    the sub-aggregates num / den, in the order of the rows of `results` (NaN if undefined)
     #   att_p  each policy's ATT, the weighted mean of its defined sub-aggregates
     #   top    the aggregate ATT, or for a policy aggregation the pooled ATT across policies
-    B, S = size(L)
+    B, R = size(L)
     cell_group, group_keys = cell_groups(engine.cells, agg)
     n_groups, n_policies = length(group_keys), length(policy_names)
     num = zeros(B, n_groups, n_policies)
     den = zeros(B, n_groups, n_policies)
     nt = zeros(B, n_groups, n_policies)
     n_att = zeros(B, n_groups, n_policies)
-    has_att = falses(B, S)
+    has_att = falses(B, R)
     in_policy = [P .== p for p in 1:n_policies]
     for k in 1:nrow(engine.cells)
         Tm, ATTst = engine_cell(engine, k, L, active, use_pre_controls)
@@ -323,8 +323,8 @@ function grouped_estimates(engine::EngineData, results::DataFrame, agg::Abstract
     end
 
     # Pooled ATT across the policies that have an estimate, with the weights omega_p
-    # recomputed from the assignment's own ATT(s,t)'s: equal, the policy's treated observations,
-    # its number of ATT(s,t)'s, or its number of treated regions
+    # recomputed from the assignment's own ATT(r,t)'s: equal, the policy's treated observations,
+    # its number of ATT(r,t)'s, or its number of treated regions
     if is_policy_agg(agg)
         if policy_weighting == "equal"
             omega = ones(B, n_policies)
@@ -355,8 +355,8 @@ end
 function region_sums(engine::EngineData, L::AbstractMatrix{Int}, active::Union{AbstractMatrix{Bool}, Nothing},
                     use_pre_controls::Bool)
 
-    # For every assignment (row) and region (column): the sums over the region's ATT(s,t)'s of
-    # u ATT(s,t), of u and of n_t. A region has ATT(s,t)'s only in the cells of the cohort the
+    # For every assignment (row) and region (column): the sums over the region's ATT(r,t)'s of
+    # u ATT(r,t), of u and of n_t. A region has ATT(r,t)'s only in the cells of the cohort the
     # assignment gives it, so num / den is its u-weighted mean ATT (the "region" sub-aggregate).
     num = zeros(size(L)); den = zeros(size(L)); nt = zeros(size(L))
     for k in 1:nrow(engine.cells)
@@ -370,9 +370,9 @@ function region_sums(engine::EngineData, L::AbstractMatrix{Int}, active::Union{A
 end
 
 # Position of the region of each results row in the engine's region order (nothing if absent)
-result_regions(engine::EngineData, results::DataFrame) = [findfirst(==(s), engine.regions) for s in results.region]
+result_regions(engine::EngineData, results::DataFrame) = [findfirst(==(r), engine.regions) for r in results.region]
 
-# Cell of each results row of agg = "sgt"
+# Cell of each results row of agg = "rgt"
 result_cells(engine::EngineData, results::DataFrame) =
     [findfirst((engine.cells.gvar .== results.gvar[i]) .& (engine.cells.t .== results.t[i])) for i in 1:nrow(results)]
 
@@ -381,8 +381,8 @@ function region_estimates(engine::EngineData, results::DataFrame, agg::AbstractS
 
     # Estimates of the region-level aggregations for every assignment, each region keeping its
     # own estimates (used by the jackknife; randomization inference uses stand-in regions
-    # instead, see region_level_ri_estimates). "region": a region's u-weighted mean ATT(s,t);
-    # "sgt": the ATT(s,t) itself. Returns the sub-aggregates in the order of the results rows
+    # instead, see region_level_ri_estimates). "region": a region's u-weighted mean ATT(r,t);
+    # "rgt": the ATT(r,t) itself. Returns the sub-aggregates in the order of the results rows
     # (NaN if undefined) and the aggregate ATT, the weighted mean of all defined
     # sub-aggregates.
     B = size(L, 1)
@@ -420,7 +420,7 @@ function engine_estimates(engine::EngineData, results::DataFrame, agg::AbstractS
     # Every estimate of the chosen aggregation for every assignment: row b of each output
     # belongs to row b of L (treatment periods) and P (policies). At the observed assignment
     # it reproduces the estimates of sub_aggregate_results, aggregate_att and policy_att_results.
-    if agg in ["region", "sgt"]
+    if agg in ["region", "rgt"]
         est = region_estimates(engine, results, agg, weighting, use_pre_controls, L, active)
         return (sub = est.sub, att_p = reshape(est.top, :, 1), top = est.top)
     end
@@ -428,7 +428,7 @@ function engine_estimates(engine::EngineData, results::DataFrame, agg::AbstractS
 end
 
 ###########################################################################################
-# Section 4: Randomization inference for "region" and "sgt"                                #
+# Section 4: Randomization inference for "region" and "rgt"                                #
 #                                                                                         #
 # These aggregations have one treated region per sub-aggregate, and a permutation does not #
 # say which region takes the place of which treated region. So in every permutation each    #
@@ -441,11 +441,11 @@ function draw_stand_ins(L::AbstractMatrix{Int}, has_att::AbstractMatrix{Bool}, c
 
     # For each draw (row) and each observed treated region (column, with observed cohort
     # cohorts[j]): one region picked at random among those the draw assigns that cohort and
-    # that have an ATT(s,t) in the draw; 0 if there is none. That region stands in for the
+    # that have an ATT(r,t) in the draw; 0 if there is none. That region stands in for the
     # treated region in every period.
     picks = zeros(Int, size(L, 1), length(cohorts))
     for b in axes(L, 1), (j, g) in enumerate(cohorts)
-        candidates = findall(s -> L[b, s] == g && has_att[b, s], axes(L, 2))
+        candidates = findall(r -> L[b, r] == g && has_att[b, r], axes(L, 2))
         isempty(candidates) || (picks[b, j] = rand(rng, candidates))
     end
     return picks
@@ -455,28 +455,28 @@ function region_level_ri_estimates(engine::EngineData, results::DataFrame, agg::
                                   use_pre_controls::Bool, L::AbstractMatrix{Int}, observed_cohort::AbstractDict,
                                   rng::AbstractRNG; picks::Union{AbstractMatrix{Int}, Nothing} = nothing)
 
-    # Placebo statistics of agg = "region" and "sgt". For each observed
+    # Placebo statistics of agg = "region" and "rgt". For each observed
     # treated region i with cohort g_i, every draw picks one region at random among those it
     # assigns g_i; that region stands in for i in every period. The statistic is the stand-in's
-    # u-weighted mean ATT(s,t) ("region") or its ATT(s,t) in each of i's periods ("sgt"), and the
+    # u-weighted mean ATT(r,t) ("region") or its ATT(r,t) in each of i's periods ("rgt"), and the
     # aggregate is the weighted mean of the draw's statistics. `picks` fixes the
     # stand-ins instead of drawing them (for tests).
     B = size(L, 1)
     num, den, nt = region_sums(engine, L, nothing, use_pre_controls)
     treated = unique(results.region)
     if isnothing(picks)
-        picks = draw_stand_ins(L, den .> 0, [period_code(observed_cohort[s]) for s in treated], rng)
+        picks = draw_stand_ins(L, den .> 0, [period_code(observed_cohort[r]) for r in treated], rng)
     end
-    row_treated = [findfirst(==(s), treated) for s in results.region]
+    row_treated = [findfirst(==(r), treated) for r in results.region]
 
     stats = fill(NaN, B, nrow(results))
     level2 = zeros(B, nrow(results))
     if agg == "region"
         for i in 1:nrow(results), b in 1:B
-            s = picks[b, row_treated[i]]
-            s == 0 && continue
-            stats[b, i] = num[b, s] / den[b, s]
-            level2[b, i] = nt[b, s]
+            r = picks[b, row_treated[i]]
+            r == 0 && continue
+            stats[b, i] = num[b, r] / den[b, r]
+            level2[b, i] = nt[b, r]
         end
     else
         row_cell = result_cells(engine, results)
@@ -485,10 +485,10 @@ function region_level_ri_estimates(engine::EngineData, results::DataFrame, agg::
             for i in 1:nrow(results)
                 row_cell[i] == k || continue
                 for b in 1:B
-                    s = picks[b, row_treated[i]]
-                    (s == 0 || !Tm[b, s]) && continue
-                    stats[b, i] = ATTst[b, s]
-                    level2[b, i] = engine.NT[s, k]
+                    r = picks[b, row_treated[i]]
+                    (r == 0 || !Tm[b, r]) && continue
+                    stats[b, i] = ATTst[b, r]
+                    level2[b, i] = engine.NT[r, k]
                 end
             end
         end

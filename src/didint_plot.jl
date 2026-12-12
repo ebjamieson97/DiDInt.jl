@@ -42,10 +42,10 @@ CairoMakie is loaded.
 
 # Details
 `didint_plot()` prepares the data for five kinds of plots (the `plot_type` argument), all from the first-stage
-estimates `λ(s,t)` of Karim & Webb (2025, eq. 45), the mean of the outcome for each region and period, adjusted for
+estimates `λ(r,t)` of Karim & Webb (2025, eq. 45), the mean of the outcome for each region and period, adjusted for
 covariates as each `ccc` option specifies and estimated on all regions as in `didint()`:
 
-- `"conditional"`: conditional parallel trends, the `λ(s,t)` of every region and period under every `ccc` option
+- `"conditional"`: conditional parallel trends, the `λ(r,t)` of every region and period under every `ccc` option
   except `"int"`.
 - `"conditional2"`: for each treated region, the change in `λ` of that region and of its control regions since the
   period before the treated region's treatment (the pre-treatment period). These are the differences from which
@@ -56,7 +56,7 @@ covariates as each `ccc` option specifies and estimated on all regions as in `di
   evaluated at the treated region's covariate means in the later period.
 - `"integrated2"`: the same changes measured from the pre-treatment period of the treated region, which are the
   integrated differences from which `didint()` computes its estimates under `ccc = "int"` and staggered adoption.
-- `"event"`: event study, the `λ(s,t)` of the treated regions averaged by period relative to treatment, for each
+- `"event"`: event study, the `λ(r,t)` of the treated regions averaged by period relative to treatment, for each
   `ccc` option.
 
 In `"conditional2"` and `"integrated2"`, the change of a treated region minus the average change of its control
@@ -338,7 +338,7 @@ function didint_plot(
     data_copy.outcome_71X9yTx = convert(Vector{Float64}, data_copy.outcome_71X9yTx)
 
     #--------------------------------------------------------------------------------------
-    # Step 3: First stage for each ccc option: lambda_{s,t}, the covariate-adjusted mean
+    # Step 3: First stage for each ccc option: lambda_{r,t}, the covariate-adjusted mean
     # outcome of each region and period (Karim & Webb 2025, eq. 45), estimated on all regions
     # as in didint()
     #--------------------------------------------------------------------------------------
@@ -438,18 +438,18 @@ end
 
 function control_regions_function(regions, treated_regions, treatment_times, always_treated, notyet)
 
-    # The control regions of a treated region s in a period, as a function of s and the date t of
+    # The control regions of a treated region r in a period, as a function of r and the date t of
     # the period: the never-treated regions and, with `notyet`, the regions of later cohorts that
-    # are not yet treated in t. From the treatment of s on these are the controls of didint();
+    # are not yet treated in t. From the treatment of r on these are the controls of didint();
     # before it, they are the regions that are untreated both in t and in the periods around the
-    # treatment of s. A region treated throughout the data (`always_treated`) is never a control.
+    # treatment of r. A region treated throughout the data (`always_treated`) is never a control.
     treated_regions = String.(treated_regions)
     treatment_time = Dict(zip(treated_regions, treatment_times))
     never_treated = sort(String.(setdiff(regions, treated_regions, always_treated)), by = custom_sort_order)
     later = sort(treated_regions, by = custom_sort_order)
-    return function (s, t)
+    return function (r, t)
         notyet || return never_treated
-        g = treatment_time[s]
+        g = treatment_time[r]
         return vcat(never_treated, [j for j in later if treatment_time[j] > max(t, g)])
     end
 end
@@ -462,22 +462,22 @@ function conditional_trends_data(lambda_df, n_obs, time_to_index, date_label)
     regions = String.(lambda_df.region)
     return DataFrame(region = regions, time = String[date_label(t) for t in lambda_df.time],
                      period = [time_to_index[t] for t in lambda_df.time] .- 1, ccc = String.(lambda_df.ccc),
-                     lambda = Vector{Float64}(lambda_df.lambda), n = [n_obs[(s, t)] for (s, t) in zip(regions, lambda_df.time)])
+                     lambda = Vector{Float64}(lambda_df.lambda), n = [n_obs[(r, t)] for (r, t) in zip(regions, lambda_df.time)])
 end
 
 function conditional_long_differences(lambda_df, n_obs, treated_regions, treatment_times, controls_of, time_to_index, date_label)
 
     # The long differences of didint() under the ccc options other than "int" (the difference of
     # a region's lambda between a period and the period before treatment), for every period
-    # instead of the treated periods only. For every ccc option and treated region s, with r the
-    # period before its treatment, and every other period t:
-    #   delta_{j,t} = lambda_{j,t} - lambda_{j,r}
-    # for j = s and for each control region j of s in t. For t at or after the treatment of s
-    # these are the differences behind ATT(s,t); for earlier t they are the same comparison
+    # instead of the treated periods only. For every ccc option and treated region r, with g - 1
+    # the period before its treatment, and every other period t:
+    #   delta_{j,t} = lambda_{j,t} - lambda_{j,g-1}
+    # for j = r and for each control region j of r in t. For t at or after the treatment of r
+    # these are the differences behind ATT(r,t); for earlier t they are the same comparison
     # where no effect is expected.
     # Returns one row per (ccc option, treated region, region, period) for which the region and
-    # the treated region are observed in both periods, with n = n_{j,t} + n_{j,r} (the weight of
-    # a control's long difference in didint()).
+    # the treated region are observed in both periods, with n = n_{j,t} + n_{j,g-1} (the weight
+    # of a control's long difference in didint()).
     date_of_period = Dict(index => date for (date, index) in time_to_index)
     treated_regions = String.(treated_regions)
     treatment_time = Dict(zip(treated_regions, treatment_times))
@@ -488,17 +488,17 @@ function conditional_long_differences(lambda_df, n_obs, treated_regions, treatme
         option = String(first(option_rows.ccc))
         lambda = Dict(zip(zip(String.(option_rows.region), option_rows.time), option_rows.lambda))
         dates = sort(unique(option_rows.time))
-        for s in sort(treated_regions, by = custom_sort_order)
-            g = treatment_time[s]
+        for r in sort(treated_regions, by = custom_sort_order)
+            g = treatment_time[r]
             base = get(date_of_period, time_to_index[g] - 1, nothing)
-            (isnothing(base) || !haskey(lambda, (s, base))) && continue
+            (isnothing(base) || !haskey(lambda, (r, base))) && continue
             for t in dates
-                (t == base || !haskey(lambda, (s, t))) && continue
-                for j in vcat(s, controls_of(s, t))
+                (t == base || !haskey(lambda, (r, t))) && continue
+                for j in vcat(r, controls_of(r, t))
                     (haskey(lambda, (j, t)) && haskey(lambda, (j, base))) || continue
                     push!(rows, (region = j, time = date_label(t), period = time_to_index[t] - 1, ccc = option,
                                  delta = lambda[(j, t)] - lambda[(j, base)], n = n_obs[(j, t)] + n_obs[(j, base)],
-                                 treated_region = s, base_period = time_to_index[base] - 1, treat_period = time_to_index[g] - 1))
+                                 treated_region = r, base_period = time_to_index[base] - 1, treat_period = time_to_index[g] - 1))
                 end
             end
         end
@@ -513,14 +513,14 @@ function integrated_trends_data(lambda_df, fit::CovariateFit, n_obs, treated_reg
     # `lambda_df` and `fit` hold the intercept lambda_{j,t}, the covariate slopes gamma_{j,t} and
     # the covariate means xbar_{j,t} from the regression of the outcome on the covariates in
     # every region-period cell (eq. 36; the first stage under ccc = "int").
-    # For every treated region s and every period t that has a preceding period t-1, the change
-    # in the predicted outcome of region j, evaluated at the covariate means of s in period t, is
-    #   delta_{j -> s,t} = (lambda_{j,t} + gamma_{j,t}' xbar_{s,t}) - (lambda_{j,t-1} + gamma_{j,t-1}' xbar_{s,t})
-    # for j = s (eq. 37) and for each control region j of s in t (eq. 38). These are the
+    # For every treated region r and every period t that has a preceding period t-1, the change
+    # in the predicted outcome of region j, evaluated at the covariate means of r in period t, is
+    #   delta_{j -> r,t} = (lambda_{j,t} + gamma_{j,t}' xbar_{r,t}) - (lambda_{j,t-1} + gamma_{j,t-1}' xbar_{r,t})
+    # for j = r (eq. 37) and for each control region j of r in t (eq. 38). These are the
     # integrated long differences of didint() under ccc = "int" (eqs. 46-47), taken from one
     # period to the next instead of from the period before treatment.
     # Returns one row per (treated region, region, period) for which both cells of the region and
-    # the cell (s,t) of the treated region are observed, with n = n_{j,t} + n_{j,t-1}, the
+    # the cell (r,t) of the treated region are observed, with n = n_{j,t} + n_{j,t-1}, the
     # observations behind the change.
     lambda = Dict(zip(zip(String.(lambda_df.region), lambda_df.time), lambda_df.lambda))
     predicted(region, date, x) = lambda[(region, date)] + dot(fit.slopes[(region, date)], x)
@@ -531,15 +531,15 @@ function integrated_trends_data(lambda_df, fit::CovariateFit, n_obs, treated_reg
 
     rows = NamedTuple{(:region, :time, :period, :delta, :n, :treated_region_covars, :treat_period),
                       Tuple{String, String, Int, Float64, Int, String, Int}}[]
-    for s in sort(treated_regions, by = custom_sort_order), t in dates
+    for r in sort(treated_regions, by = custom_sort_order), t in dates
         previous = get(date_of_period, time_to_index[t] - 1, nothing)
-        (isnothing(previous) || !haskey(fit.xbar, (s, t))) && continue
-        x = fit.xbar[(s, t)]
-        for j in vcat(s, controls_of(s, t))
+        (isnothing(previous) || !haskey(fit.xbar, (r, t))) && continue
+        x = fit.xbar[(r, t)]
+        for j in vcat(r, controls_of(r, t))
             (haskey(lambda, (j, t)) && haskey(lambda, (j, previous))) || continue
             push!(rows, (region = j, time = date_label(t), period = time_to_index[t] - 1,
                          delta = predicted(j, t, x) - predicted(j, previous, x), n = n_obs[(j, t)] + n_obs[(j, previous)],
-                         treated_region_covars = s, treat_period = time_to_index[treatment_time[s]] - 1))
+                         treated_region_covars = r, treat_period = time_to_index[treatment_time[r]] - 1))
         end
     end
     return DataFrame(rows)
@@ -549,15 +549,15 @@ function integrated_long_differences(lambda_df, fit::CovariateFit, n_obs, treate
                                      time_to_index, date_label)
 
     # The integrated long differences of didint() under ccc = "int" (Karim & Webb 2025, eqs.
-    # 46-47), for every period instead of the treated periods only. For every treated region s,
-    # with r the period before its treatment, and every other period t:
-    #   delta_{j -> s,t} = (lambda_{j,t} + gamma_{j,t}' xbar_{s,t}) - (lambda_{j,r} + gamma_{j,r}' xbar_{s,t})
-    # for j = s and for each control region j of s in t. For t at or after the treatment of s
-    # these are the long differences behind ATT(s,t); for earlier t they are the same
+    # 46-47), for every period instead of the treated periods only. For every treated region r,
+    # with g - 1 the period before its treatment, and every other period t:
+    #   delta_{j -> r,t} = (lambda_{j,t} + gamma_{j,t}' xbar_{r,t}) - (lambda_{j,g-1} + gamma_{j,g-1}' xbar_{r,t})
+    # for j = r and for each control region j of r in t. For t at or after the treatment of r
+    # these are the long differences behind ATT(r,t); for earlier t they are the same
     # comparison where no effect is expected.
     # Returns one row per (treated region, region, period) for which the region is observed in
-    # both periods and the cell (s,t) of the treated region is observed, with
-    # n = n_{j,t} + n_{j,r} (the weight of a control's long difference in didint()).
+    # both periods and the cell (r,t) of the treated region is observed, with
+    # n = n_{j,t} + n_{j,g-1} (the weight of a control's long difference in didint()).
     lambda = Dict(zip(zip(String.(lambda_df.region), lambda_df.time), lambda_df.lambda))
     predicted(region, date, x) = lambda[(region, date)] + dot(fit.slopes[(region, date)], x)
     date_of_period = Dict(index => date for (date, index) in time_to_index)
@@ -567,18 +567,18 @@ function integrated_long_differences(lambda_df, fit::CovariateFit, n_obs, treate
 
     rows = NamedTuple{(:region, :time, :period, :delta, :n, :treated_region_covars, :base_period, :treat_period),
                       Tuple{String, String, Int, Float64, Int, String, Int, Int}}[]
-    for s in sort(treated_regions, by = custom_sort_order)
-        g = treatment_time[s]
+    for r in sort(treated_regions, by = custom_sort_order)
+        g = treatment_time[r]
         base = get(date_of_period, time_to_index[g] - 1, nothing)
-        (isnothing(base) || !haskey(lambda, (s, base))) && continue
+        (isnothing(base) || !haskey(lambda, (r, base))) && continue
         for t in dates
-            (t == base || !haskey(fit.xbar, (s, t))) && continue
-            x = fit.xbar[(s, t)]
-            for j in vcat(s, controls_of(s, t))
+            (t == base || !haskey(fit.xbar, (r, t))) && continue
+            x = fit.xbar[(r, t)]
+            for j in vcat(r, controls_of(r, t))
                 (haskey(lambda, (j, t)) && haskey(lambda, (j, base))) || continue
                 push!(rows, (region = j, time = date_label(t), period = time_to_index[t] - 1,
                              delta = predicted(j, t, x) - predicted(j, base, x), n = n_obs[(j, t)] + n_obs[(j, base)],
-                             treated_region_covars = s, base_period = time_to_index[base] - 1, treat_period = time_to_index[g] - 1))
+                             treated_region_covars = r, base_period = time_to_index[base] - 1, treat_period = time_to_index[g] - 1))
             end
         end
     end
@@ -599,9 +599,9 @@ function event_study_lambdas(master_lambda, n_obs, treated_regions, treatment_ti
     treated_rows = master_lambda[in.(String.(master_lambda.region), Ref(keys(treatment_period))), :]
     regions = String.(treated_rows.region)
     return DataFrame(ccc = String.(treated_rows.ccc), region = regions,
-                     time_since_treatment = [time_to_index[t] - treatment_period[s] for (s, t) in zip(regions, treated_rows.time)],
+                     time_since_treatment = [time_to_index[t] - treatment_period[r] for (r, t) in zip(regions, treated_rows.time)],
                      lambda = treated_rows.lambda,
-                     n = [n_obs[(s, t)] for (s, t) in zip(regions, treated_rows.time)])
+                     n = [n_obs[(r, t)] for (r, t) in zip(regions, treated_rows.time)])
 end
 
 function event_study_data(event_lambdas, weights, ci, hc)

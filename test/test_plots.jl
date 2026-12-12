@@ -16,14 +16,14 @@ const PLOT_NEVER_TREATED = setdiff(sort(unique(INTEGRATION_PANEL.region)), INTEG
 const PLOT_TREATMENT_PERIODS = INPUT_TIMES .- 2001
 const PLOT_TREATMENT_PERIOD = Dict(zip(INTEGRATION_TREATED, PLOT_TREATMENT_PERIODS))
 # Titles of the panels of the treated regions
-const PLOT_REGION_TITLES = [string(s, " (treated ", g, ")") for (s, g) in zip(INTEGRATION_TREATED, INPUT_TIMES)]
+const PLOT_REGION_TITLES = [string(r, " (treated ", g, ")") for (r, g) in zip(INTEGRATION_TREATED, INPUT_TIMES)]
 const PLOT_TYPES = ["event", "conditional", "conditional2", "integrated", "integrated2"]
 
-# The control regions of the treated region s in a period: the never-treated regions and, with
+# The control regions of the treated region r in a period: the never-treated regions and, with
 # notyet, the regions of later cohorts that are not yet treated, as in didint()
-function plot_controls(s, period, notyet)
+function plot_controls(r, period, notyet)
     notyet || return PLOT_NEVER_TREATED
-    later = [j for j in INTEGRATION_TREATED if PLOT_TREATMENT_PERIOD[j] > max(period, PLOT_TREATMENT_PERIOD[s])]
+    later = [j for j in INTEGRATION_TREATED if PLOT_TREATMENT_PERIOD[j] > max(period, PLOT_TREATMENT_PERIOD[r])]
     return vcat(PLOT_NEVER_TREATED, later)
 end
 
@@ -42,19 +42,19 @@ function conditional_values(plot, ccc)
 end
 
 # In a layout of changes since the pre-treatment period, the treated region's change minus the
-# average change of its controls is ATT(s,t) of didint() in every treated period, and both are
+# average change of its controls is ATT(r,t) of didint() in every treated period, and both are
 # zero in the pre-treatment period
-function test_gaps_are_atts(layout, sgt)
-    for (panel, s) in enumerate(INTEGRATION_TREATED)
+function test_gaps_are_atts(layout, rgt)
+    for (panel, r) in enumerate(INTEGRATION_TREATED)
         own = panel_series(layout, panel; role = :treated)
         average = panel_series(layout, panel; role = :control_mean)
-        @test own.x == 0:7 && average.x == 0:7 && all(own.group .== s)
-        base = PLOT_TREATMENT_PERIOD[s] - 1
+        @test own.x == 0:7 && average.x == 0:7 && all(own.group .== r)
+        base = PLOT_TREATMENT_PERIOD[r] - 1
         @test only(own.y[own.x .== base]) == 0 && only(average.y[average.x .== base]) == 0
         gap(period) = only(own.y[own.x .== period]) - only(average.y[average.x .== period])
-        estimates = sgt[sgt.region .== s, :]
-        @test nrow(estimates) == 8 - PLOT_TREATMENT_PERIOD[s]
-        @test all(isapprox(gap(year(row.t) - 2001), row.att_sgt; atol = 1e-8) for row in eachrow(estimates))
+        estimates = rgt[rgt.region .== r, :]
+        @test nrow(estimates) == 8 - PLOT_TREATMENT_PERIOD[r]
+        @test all(isapprox(gap(year(row.t) - 2001), row.att_rgt; atol = 1e-8) for row in eachrow(estimates))
     end
 end
 
@@ -150,8 +150,8 @@ end
             rows = x.conditional2[x.conditional2.ccc .== option, :]
             @test all(row.delta == lambda[(row.region, row.period)] - lambda[(row.region, row.base_period)] for row in eachrow(rows))
             @test all(row.n == n[(row.region, row.period)] + n[(row.region, row.base_period)] for row in eachrow(rows))
-            expected = [(s, j, period) for s in INTEGRATION_TREATED for period in 0:7 if period != PLOT_TREATMENT_PERIOD[s] - 1
-                        for j in vcat(s, plot_controls(s, period, notyet))]
+            expected = [(r, j, period) for r in INTEGRATION_TREATED for period in 0:7 if period != PLOT_TREATMENT_PERIOD[r] - 1
+                        for j in vcat(r, plot_controls(r, period, notyet))]
             @test collect(zip(rows.treated_region, rows.region, rows.period)) == expected
         end
         @test all(x.conditional2.base_period .== x.conditional2.treat_period .- 1)
@@ -168,8 +168,8 @@ end
                 @test row.n == cell_n(row.region, row.period) + cell_n(row.region, reference)
                 @test row.treat_period == PLOT_TREATMENT_PERIOD[row.treated_region_covars]
             end
-            periods(s) = has_base ? [period for period in 0:7 if period != PLOT_TREATMENT_PERIOD[s] - 1] : 1:7
-            expected = [(s, j, period) for s in INTEGRATION_TREATED for period in periods(s) for j in vcat(s, plot_controls(s, period, notyet))]
+            periods(r) = has_base ? [period for period in 0:7 if period != PLOT_TREATMENT_PERIOD[r] - 1] : 1:7
+            expected = [(r, j, period) for r in INTEGRATION_TREATED for period in periods(r) for j in vcat(r, plot_controls(r, period, notyet))]
             @test collect(zip(table.treated_region_covars, table.region, table.period)) == expected
         end
         @test all(x.integrated2.base_period .== x.integrated2.treat_period .- 1)
@@ -180,7 +180,7 @@ end
     # s05 until period 5, and never s02 (the same cohort). For s03 (treated in period 5): s05
     # in period 5 and before, and never s01, s02 (treated earlier) or s04 (the same cohort).
     x = plot_object(notyet = true, ccc = "int", plot_type = ["integrated", "integrated2"])
-    rows(table, s) = table[(table.treated_region_covars .== s) .& (table.region .!= s), :]
+    rows(table, r) = table[(table.treated_region_covars .== r) .& (table.region .!= r), :]
     s01 = rows(x.integrated, "s01")
     @test s01.period[s01.region .== "s03"] == 1:4 && s01.period[s01.region .== "s05"] == 1:5 && !("s02" in s01.region)
     s03 = rows(x.integrated2, "s03")
@@ -189,14 +189,14 @@ end
     # In the first treated period the change since the pre-treatment period is the change since
     # the previous period
     x = plot_object()
-    for s in INTEGRATION_TREATED
-        g = PLOT_TREATMENT_PERIOD[s]
-        @test x.integrated.delta[(x.integrated.treated_region_covars .== s) .& (x.integrated.period .== g)] ≈
-              x.integrated2.delta[(x.integrated2.treated_region_covars .== s) .& (x.integrated2.period .== g)] atol = 1e-10
+    for r in INTEGRATION_TREATED
+        g = PLOT_TREATMENT_PERIOD[r]
+        @test x.integrated.delta[(x.integrated.treated_region_covars .== r) .& (x.integrated.period .== g)] ≈
+              x.integrated2.delta[(x.integrated2.treated_region_covars .== r) .& (x.integrated2.period .== g)] atol = 1e-10
     end
 
     # A treated region that is not observed in its pre-treatment period has no changes since that period
-    gap = filter(r -> !(r.region == "s01" && r.year == 2003), INTEGRATION_PANEL)
+    gap = filter(row -> !(row.region == "s01" && row.year == 2003), INTEGRATION_PANEL)
     with_gap = quiet_call() do
         DiDInt.didint_plot("y", "region", "year", gap; treated_regions = INTEGRATION_TREATED, treatment_times = INPUT_TIMES,
                            covariates = INTEGRATION_COVARIATES, plot_type = ["conditional2", "integrated2"])
@@ -320,10 +320,10 @@ end
     @test nrow(lines) == 5 * 12
     for (panel, option) in enumerate(options)
         lambda, _ = conditional_values(x, option)
-        for (index, s) in enumerate(INTEGRATION_TREATED)
-            series = panel_series(layout, panel; group = s)
-            @test all(series.role .== :treated) && all(series.label .== s) && all(series.color .== index)
-            @test series.x == 0:7 && series.y == [lambda[(s, period)] for period in 0:7]
+        for (index, r) in enumerate(INTEGRATION_TREATED)
+            series = panel_series(layout, panel; group = r)
+            @test all(series.role .== :treated) && all(series.label .== r) && all(series.color .== index)
+            @test series.x == 0:7 && series.y == [lambda[(r, period)] for period in 0:7]
         end
         for c in PLOT_NEVER_TREATED
             series = panel_series(layout, panel; group = c)
@@ -398,9 +398,9 @@ end
     @test layout.panels == PLOT_REGION_TITLES && layout.subtitle == "ccc = \"hom\""
     @test layout.title == "Conditional parallel trends: y means (covariate-adjusted) by period"
     @test layout.vlines.panel == 1:5 && layout.vlines.x == PLOT_TREATMENT_PERIODS
-    for (panel, s) in enumerate(INTEGRATION_TREATED)
+    for (panel, r) in enumerate(INTEGRATION_TREATED)
         own = panel_series(layout, panel; role = :treated)
-        @test all(own.group .== s) && own.x == 0:7 && own.y == [lambda[(s, period)] for period in 0:7]
+        @test all(own.group .== r) && own.x == 0:7 && own.y == [lambda[(r, period)] for period in 0:7]
         average = panel_series(layout, panel; role = :control_mean)
         @test average.x == 0:7 && all(average.label .== "Control regions (mean, weighted by observations)")
         @test average.y[1] ≈ sum(n[(c, 0)] * lambda[(c, 0)] for c in PLOT_NEVER_TREATED) / sum(n[(c, 0)] for c in PLOT_NEVER_TREATED) atol = 1e-12
@@ -444,7 +444,7 @@ end
 
     # The average only depends on the controls' changes: shifting the lambdas of each region by a
     # constant moves the whole line by a constant, also when the set of controls changes
-    shift = Dict(s => 10.0 * i for (i, s) in enumerate(sort(unique(INTEGRATION_PANEL.region))))
+    shift = Dict(r => 10.0 * i for (i, r) in enumerate(sort(unique(INTEGRATION_PANEL.region))))
     shifted = Dict(key => value + shift[key[1]] for (key, value) in lambda)
     for weights in [true, false]
         periods, values = DiDInt.average_of_controls(lambda, n, controls_at, 0:7, weights)
@@ -483,7 +483,7 @@ end
 end
 
 @testset "Plots of changes since the pre-treatment period (conditional2 and integrated2)" begin
-    # The treated region's change minus the average of its controls' changes is ATT(s,t) of
+    # The treated region's change minus the average of its controls' changes is ATT(r,t) of
     # didint() in every treated period: with the controls weighted by their numbers of
     # observations under weighting = "both" and equally under "none", with and without the
     # not-yet-treated regions as controls
@@ -493,12 +493,12 @@ end
             layout = DiDInt.plot_layout(x; plot_type = "conditional2", ccc = option, weights = weights)
             @test layout.plot_type == "conditional2" && layout.panels == PLOT_REGION_TITLES
             @test layout.vlines.x == PLOT_TREATMENT_PERIODS && layout.xticks == (collect(0:7), string.(2001:2008))
-            test_gaps_are_atts(layout, integration_didint(ccc = option, agg = "sgt", weighting = weighting, notyet = notyet))
+            test_gaps_are_atts(layout, integration_didint(ccc = option, agg = "rgt", weighting = weighting, notyet = notyet))
         end
         layout = DiDInt.plot_layout(x; plot_type = "integrated2", weights = weights)
         @test layout.plot_type == "integrated2" && layout.panels == PLOT_REGION_TITLES
         @test layout.vlines.x == PLOT_TREATMENT_PERIODS && layout.xticks == (collect(0:7), string.(2001:2008))
-        test_gaps_are_atts(layout, integration_didint(ccc = "int", agg = "sgt", weighting = weighting, notyet = notyet))
+        test_gaps_are_atts(layout, integration_didint(ccc = "int", agg = "rgt", weighting = weighting, notyet = notyet))
     end
 
     # Titles and labels
@@ -558,20 +558,20 @@ end
     x = plot_object()
 
     # In its first treated period, a treated region's change minus the average of its controls'
-    # changes is its ATT(s,g) under ccc = "int": with the controls weighted by their numbers
+    # changes is its ATT(r,g) under ccc = "int": with the controls weighted by their numbers
     # of observations under weighting = "both", and equally under weighting = "none"
     for (weights, weighting) in [(true, "both"), (false, "none")]
         layout = DiDInt.plot_layout(x; plot_type = "integrated", weights = weights)
         @test layout.plot_type == "integrated" && layout.panels == PLOT_REGION_TITLES
         @test layout.title == "Integrated parallel trends: changes since the previous period" && layout.ylabel == "Change in predicted y"
         @test layout.vlines.x == PLOT_TREATMENT_PERIODS && layout.xticks == (collect(1:7), string.(2002:2008))
-        sgt = integration_didint(ccc = "int", agg = "sgt", weighting = weighting)
-        for (panel, s) in enumerate(INTEGRATION_TREATED)
+        rgt = integration_didint(ccc = "int", agg = "rgt", weighting = weighting)
+        for (panel, r) in enumerate(INTEGRATION_TREATED)
             g = PLOT_TREATMENT_PERIODS[panel]
             own = panel_series(layout, panel; role = :treated)
             average = panel_series(layout, panel; role = :control_mean)
-            @test own.x == 1:7 && average.x == 1:7 && all(own.group .== s)
-            att = only(sgt.att_sgt[(sgt.region .== s) .& (year.(sgt.t) .== INPUT_TIMES[panel])])
+            @test own.x == 1:7 && average.x == 1:7 && all(own.group .== r)
+            att = only(rgt.att_rgt[(rgt.region .== r) .& (year.(rgt.t) .== INPUT_TIMES[panel])])
             @test only(own.y[own.x .== g]) - only(average.y[average.x .== g]) ≈ att atol = 1e-8
         end
     end
@@ -579,12 +579,12 @@ end
     # One line per control region instead, with the deltas of the data
     separate = DiDInt.plot_layout(x; plot_type = "integrated", controls = "separate", treated_regions = ["s05", "s02"])
     @test separate.panels == ["s02 (treated 2004)", "s05 (treated 2007)"]
-    for (panel, s) in enumerate(["s02", "s05"])
-        delta = Dict((row.region, row.period) => row.delta for row in eachrow(x.integrated[x.integrated.treated_region_covars .== s, :]))
+    for (panel, r) in enumerate(["s02", "s05"])
+        delta = Dict((row.region, row.period) => row.delta for row in eachrow(x.integrated[x.integrated.treated_region_covars .== r, :]))
         series = panel_series(separate, panel)
-        @test sort(unique(series.group)) == sort(vcat(s, PLOT_NEVER_TREATED))
+        @test sort(unique(series.group)) == sort(vcat(r, PLOT_NEVER_TREATED))
         @test all(row.y == delta[(row.group, row.x)] for row in eachrow(series))
-        @test all((row.role == :treated) == (row.group == s) for row in eachrow(series))
+        @test all((row.role == :treated) == (row.group == r) for row in eachrow(series))
     end
 
     # notyet = true adds the not-yet-treated regions of later cohorts to the controls of the average

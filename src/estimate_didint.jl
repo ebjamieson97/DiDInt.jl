@@ -3,7 +3,7 @@
 #                                                                                         #
 #   Section 1: didint(), the main function                                                #
 #   Section 2: Long differences                                                           #
-#   Section 3: ATT(s,t), sub-aggregates and the aggregate ATT                             #
+#   Section 3: ATT(r,t), sub-aggregates and the aggregate ATT                             #
 #   Section 4: Regressions and edge-case standard errors                                  #
 #   Section 5: Jackknife                                                                  #
 #   Section 6: Randomization inference                                                    #
@@ -73,14 +73,14 @@ while accounting for covariates that may vary by region, time, or by both region
 Under staggered adoption (treated regions with different treatment times) the estimator of
 Karim & Webb (2025) is computed in five steps:
 
-1. First stage: a covariate-adjusted mean of the outcome, `λ(s,t)`, is estimated for every region `s`
+1. First stage: a covariate-adjusted mean of the outcome, `λ(r,t)`, is estimated for every region `r`
    and period `t`, with the covariate effects restricted as the `ccc` argument specifies.
 2. Long differences: for every region, the change in `λ` between a period `t` and the period just
    before a cohort's treatment time.
-3. ATT(s,t): for each treated region `s` and each period `t` from its treatment time on, its long
+3. ATT(r,t): for each treated region `r` and each period `t` from its treatment time on, its long
    difference minus the weighted mean of the long differences of its controls: the never-treated regions
    and, with `notyet = true`, the regions not yet treated at `t`.
-4. Sub-aggregate ATTs: weighted means of the ATT(s,t)'s within the groups of the chosen `agg`.
+4. Sub-aggregate ATTs: weighted means of the ATT(r,t)'s within the groups of the chosen `agg`.
 5. Aggregate ATT: the weighted mean of the sub-aggregate ATTs.
 
 With `combine_policies = true`, an optional sixth step pools the ATTs of different policies.
@@ -92,7 +92,7 @@ the treatment indicator, and the coefficient of the treatment indicator is the A
 periods from treatment on with all the pre-treatment periods, instead of with the period just before
 treatment. Under `ccc = "int"` with covariates the regression uses each cell's fitted outcome at
 covariate means of the treated regions, which keeps the integration of Karim & Webb (2025). There are
-no ATT(s,t)'s and no sub-aggregate ATTs: the result is the aggregate ATT or, with a policy aggregation,
+no ATT(r,t)'s and no sub-aggregate ATTs: the result is the aggregate ATT or, with a policy aggregation,
 the ATT of each policy, from one such regression per policy on that policy's treated regions and the controls.
 
 The arguments `treated_regions` and `treatment_times` should be entered such that the first element in
@@ -136,14 +136,14 @@ in `treatment_times`, and so on. A single treatment time applies to every treate
     Options are: `"hom"`, `"time"`, `"region"`, "`add`", and `"int"`.
     The long differences are the integrated ones of Karim & Webb (2025, eqs. 46-47): the change in a region's
     covariate slopes is evaluated at the treated region's covariate means. That covariate term cancels
-    in every ATT(s,t) except under `"int"`, so only `"int"` estimates with covariates depend on it.
+    in every ATT(r,t) except under `"int"`, so only `"int"` estimates with covariates depend on it.
 - `agg::AbstractString = "cohort"`
-    Enter the aggregation method as a string. Each option groups the ATT(s,t)'s differently:
+    Enter the aggregation method as a string. Each option groups the ATT(r,t)'s differently:
     `"cohort"` (by treatment time), `"simple"` (by treatment time and period), `"region"` (by treated region),
-    `"sgt"` (no grouping: one ATT per treated region and period), `"time"` (by periods since treatment),
+    `"rgt"` (no grouping: one ATT per treated region and period), `"time"` (by periods since treatment),
     `"calendar"` (by period), and the policy aggregations `"policy"`, `"policy_gt"`, `"policy_cohort"`,
     `"policy_calendar"` and `"policy_time"`.
-    Every sub-aggregate is a weighted mean of ATT(s,t) estimates, and `agg_att` is a weighted mean of the
+    Every sub-aggregate is a weighted mean of ATT(r,t) estimates, and `agg_att` is a weighted mean of the
     sub-aggregates, so `agg_att` can differ across `agg` options (it does not under `weighting = "att"`
     or `"both"`).
     The policy aggregations form the same sub-aggregates within each policy (`"policy"` has one per
@@ -154,7 +154,7 @@ in `treatment_times`, and so on. A single treatment time applies to every treate
     (every option that is not a policy aggregation) or one per policy (every policy aggregation).
 - `weighting::AbstractString = "both"`
     Decides which of the three averages behind an estimate are weighted by numbers of observations:
-    the controls' long differences within each ATT(s,t) (first), the ATT(s,t)'s within each sub-aggregate
+    the controls' long differences within each ATT(r,t) (first), the ATT(r,t)'s within each sub-aggregate
     ATT (second), and the sub-aggregate ATTs within the aggregate ATT (third). `"diff"` weights the first,
     `"att"` the second and third, `"both"` all three, and `"none"` none.
     Options are: `"both"`, `"att"`, `"diff"`, or `"none"`.
@@ -176,7 +176,7 @@ in `treatment_times`, and so on. A single treatment time applies to every treate
     `ccc = "hom"`, `"region"`, `"time"` and `"int"`, a covariate that is a linear combination of covariates
     listed before it is dropped wherever the covariate slopes are estimated (in all the data, in each region,
     in each period, or in each region-period cell). A warning names the dropped covariates under `"hom"`,
-    `"region"` and `"time"`, and under `"int"` the ATT(s,t)'s that depend on a dropped covariate.
+    `"region"` and `"time"`, and under `"int"` the ATT(r,t)'s that depend on a dropped covariate.
 - `notyet::Union{Nothing, Bool} = nothing`
     Determine if pre-treatment periods from treated regions should be used as controls
     (`use_pre_controls` is an alias). It has no effect under common adoption, where no region is
@@ -218,7 +218,7 @@ in `treatment_times`, and so on. A single treatment time applies to every treate
 - `hc::Union{AbstractString, Number} = "hc1"`
     Specify which heteroskedasticity-consistent covariance matrix estimator (HCCME) should be used.
     Options are `0`, `1`, `2`, `3`, and `4` (or `"hc0"`, `"hc1"`, `"hc2"`, `"hc3"`, `"hc4"`).
-    An ATT(s,t) is estimated from one treated region and its controls, and the treated region's leverage is 1,
+    An ATT(r,t) is estimated from one treated region and its controls, and the treated region's leverage is 1,
     so its HC2, HC3 and HC4 standard errors are `NaN`. The HC standard error of a sub-aggregate or aggregate
     comes from the spread of the estimates it averages and treats them as independent; estimates that
     share control regions are not, so it can be too small. The jackknife and the randomization inference
@@ -231,9 +231,9 @@ in `treatment_times`, and so on. A single treatment time applies to every treate
     This is because the covariate effects in those cases depend on values from across regions, so dropping a region will change
     the lambda values, this is not true for the `ccc` options of `"int"` or `"region"`.
 - `edgecase::Bool = false`
-    When an ATT(s,t) has at least two control regions, its standard error can be calculated
+    When an ATT(r,t) has at least two control regions, its standard error can be calculated
     directly from the regression of differences on the intercept term and treatment indicator. However, when there is only one control
-    region for a particular ATT(s,t), the standard error can still be constructed from the variance and covariance terms of the relevant
+    region for a particular ATT(r,t), the standard error can still be constructed from the variance and covariance terms of the relevant
     means. Calculating these `edgecase` standard errors can be computationally expensive, therefore by default this argument is set to `false`, but
     may be toggled on by setting `edgecase = true`.
     Under `ccc = "int"` with covariates the ATT also depends on the treated region's covariate means, and the `edgecase` standard error
@@ -251,7 +251,7 @@ Its fields hold the results as tables:
 
 - `agg`: the aggregate ATT (for the policy aggregations, the ATT of each policy and, with `combine_policies = true`, the pooled ATT).
 - `sub`: the sub-aggregate ATTs of the chosen `agg`, with the weight of each in the aggregate ATT (`missing` when they are weighted equally).
-- `att_st`: the ATT of each treated region in each period from its treatment time on.
+- `att_rt`: the ATT of each treated region in each period from its treatment time on.
 - `specs`: the specification that was estimated, including the period length, the date range and the number of permutations used.
 - `table`: every result in one wide table (also returned by `DataFrame(result)`).
 
@@ -261,10 +261,10 @@ In `agg` and `sub` the estimates are in the column `att`, with `se` and `pval` (
 
 The wide table has one row per sub-aggregate ATT:
 
-- The columns identifying the sub-aggregate: `treatment_time` (`"cohort"`), `r1`, `time` and `gvar` (`"simple"`:
-  the period before treatment, the period, and the treatment time), `region` (`"region"`), `region`, `gvar` and `t` (`"sgt"`),
+- The columns identifying the sub-aggregate: `treatment_time` (`"cohort"`), `g1`, `time` and `gvar` (`"simple"`:
+  the period before treatment, the period, and the treatment time), `region` (`"region"`), `region`, `gvar` and `t` (`"rgt"`),
   `periods_post_treat` (`"time"`), `t` (`"calendar"`). The policy aggregations add a `policy` column.
-- The sub-aggregate ATT, in `att_cohort`, `att_gt`, `att_s`, `att_sgt`, `att_t`, `att_calendar` or `att_p`, and its inference in the
+- The sub-aggregate ATT, in `att_cohort`, `att_gt`, `att_r`, `att_rgt`, `att_t`, `att_calendar` or `att_p`, and its inference in the
   columns with the same name prefixed by `se_` and `pval_` (HC standard error and p-value), `jknifese_` and `jknifepval_`
   (jackknife standard error and p-value) and `ri_pval_` (randomization inference p-value).
 - The aggregate ATT, `agg_att`, with `se_agg_att`, `pval_agg_att`, `jknifese_agg_att`, `jknifepval_agg_att` and `ri_pval_agg_att`,
@@ -277,10 +277,10 @@ The wide table has one row per sub-aggregate ATT:
 - `period`, `start_date` and `end_date`: the period length and the date range of the data used.
 
 A jackknife needs at least two treated and two control regions, overall and for each estimate, and the sub-aggregates of
-`"region"` and `"sgt"`, which each have a single treated region, never have jackknife standard errors. Estimates that cannot be
+`"region"` and `"rgt"`, which each have a single treated region, never have jackknife standard errors. Estimates that cannot be
 computed are `missing`.
 
-Under common adoption `specs.adoption` is `"common"` (otherwise `"staggered"`), `att_st` is empty, and `sub` is empty unless
+Under common adoption `specs.adoption` is `"common"` (otherwise `"staggered"`), `att_rt` is empty, and `sub` is empty unless
 a policy aggregation is used. The wide table then has a single row with `agg_att`, its inference columns, `nperm`, `period`,
 `start_date` and `end_date`; with a policy aggregation it has the columns of `agg = "policy"`, one row per policy.
 
@@ -360,7 +360,7 @@ function didint(outcome::Union{AbstractString, Symbol},
     if agg == "none"
         error("agg = \"none\" has been removed; every agg reports the aggregate ATT in agg_att. Use e.g. agg = \"simple\".")
     end
-    agg = check_option(agg, "agg", ["cohort", "region", "simple", "sgt", "time", "calendar",
+    agg = check_option(agg, "agg", ["cohort", "region", "simple", "rgt", "time", "calendar",
                                     "policy", "policy_gt", "policy_cohort", "policy_calendar", "policy_time"])
     weighting = check_option(weighting, "weighting", ["both", "none", "att", "diff"])
 
@@ -459,7 +459,7 @@ function didint(outcome::Union{AbstractString, Symbol},
     end
 
     #--------------------------------------------------------------------------------------
-    # Step 3: First stage. lambda_{s,t}, the covariate-adjusted mean outcome of each region
+    # Step 3: First stage. lambda_{r,t}, the covariate-adjusted mean outcome of each region
     # and period (Karim & Webb 2025, eq. 45)
     #--------------------------------------------------------------------------------------
 
@@ -471,7 +471,7 @@ function didint(outcome::Union{AbstractString, Symbol},
 
     # Policies of the treated regions. They only enter the policy aggregations: controls do not
     # depend on policy, so every other agg treats all treated regions as having one policy.
-    policy = (labels = Dict(s => (is_policy_agg(agg) ? region_policies[s] : DEFAULT_POLICY) for s in treated_regions),
+    policy = (labels = Dict(r => (is_policy_agg(agg) ? region_policies[r] : DEFAULT_POLICY) for r in treated_regions),
               pooled = combine_policies, weighting = policy_weighting)
 
     if common_adoption
@@ -480,18 +480,18 @@ function didint(outcome::Union{AbstractString, Symbol},
     # Steps 4 to 6 under common adoption: one regression of the first-stage estimates on
     # region effects, period effects and the treatment indicator gives the ATT (Karim, Webb,
     # Austin & Strumpf 2026, Section 5.1), with its HC standard error, its jackknife and its
-    # randomization inference. There are no ATT(s,t)'s.
+    # randomization inference. There are no ATT(r,t)'s.
     #--------------------------------------------------------------------------------------
 
     results, randomize = common_adoption_second_stage(lambda_df, covariate_fit, vcov_lambda, data_copy, treatment_times[1],
                                                       policy, is_policy_agg(agg), ccc, covariates_to_include, weighting, hc,
                                                       truejack, nperm, ri_kernel_cutoff, seed)
-    att_st = DataFrame()
+    att_rt = DataFrame()
 
     else
 
     # Integrated long differences (Karim & Webb 2025, eqs. 46-47) add a covariate term to each
-    # long difference. It cancels in ATT(s,t) for every ccc except "int": it is zero for "hom"
+    # long difference. It cancels in ATT(r,t) for every ccc except "int": it is zero for "hom"
     # and "region", and for "time" and "add" the treated region and its controls carry the same
     # time slopes at the same covariate means. So it is only applied under "int" with covariates.
     integration = (ccc == "int" && !isempty(covariates_to_include)) ? covariate_fit : nothing
@@ -509,22 +509,22 @@ function didint(outcome::Union{AbstractString, Symbol},
     randomize = check_prior_to_ri(diff_df, ri_diff_df)
 
     #--------------------------------------------------------------------------------------
-    # Step 5: ATT(s,t) for every treated region and post-treatment period (Karim & Webb 2025,
+    # Step 5: ATT(r,t) for every treated region and post-treatment period (Karim & Webb 2025,
     # eq. 48), then the sub-aggregates of the chosen agg and the aggregate ATT, all weighted
-    # means of ATT(s,t)'s (eq. 49)
+    # means of ATT(r,t)'s (eq. 49)
     #--------------------------------------------------------------------------------------
 
-    # Warn where the data leave an ATT(s,t) undetermined: under "int", the ATT(s,t)'s that
+    # Warn where the data leave an ATT(r,t) undetermined: under "int", the ATT(r,t)'s that
     # depend on covariates dropped from a cell's regression; under "add", rank deficiency
     # beyond the split of the slopes between regions and periods
     isnothing(integration) || warn_dropped_covariates_int(integration, diff_df)
     ccc == "add" && warn_additive_identification(covariate_fit, diff_df, weighting)
 
-    att_st = build_att_st(diff_df, weighting, hc, vcov_lambda; integration = integration, policies = policy.labels)
-    results = sub_aggregate_results(att_st, agg, weighting, hc; pooled = policy.pooled)
+    att_rt = build_att_rt(diff_df, weighting, hc, vcov_lambda; integration = integration, policies = policy.labels)
+    results = sub_aggregate_results(att_rt, agg, weighting, hc; pooled = policy.pooled)
     if is_policy_agg(agg)
         # Each policy's ATT and, with combine_policies, the pooled ATT across policies
-        results = policy_att_results(results, att_st, agg, weighting, hc, policy)
+        results = policy_att_results(results, att_rt, agg, weighting, hc, policy)
     else
         results = aggregate_att(results, agg, weighting, hc)
     end
@@ -534,11 +534,11 @@ function didint(outcome::Union{AbstractString, Symbol},
     # on each deletion of a region and on each permutation of the treatment assignment.
     #--------------------------------------------------------------------------------------
 
-    results = jackknife_procedure(results, att_st, diff_df, agg, weighting, use_pre_controls,
+    results = jackknife_procedure(results, att_rt, diff_df, agg, weighting, use_pre_controls,
                                   truejack, data_copy, ccc, covariates_to_include, treated_regions, treatment_times,
                                   time_to_index, match_to_these_dates; integration = integration, policy = policy)
     if randomize
-        results = randomization_inference(results, att_st, vcat(diff_df, ri_diff_df), agg, weighting,
+        results = randomization_inference(results, att_rt, vcat(diff_df, ri_diff_df), agg, weighting,
                                           use_pre_controls, treated_regions, treatment_times, nperm, ri_kernel_cutoff, seed;
                                           integration = integration, policy = policy)
     end
@@ -570,26 +570,26 @@ function didint(outcome::Union{AbstractString, Symbol},
              combine_policies = combine_policies, policy_weighting = policy_weighting,
              nperm = randomize ? Int(results.nperm[1]) : missing, ri_kernel_cutoff = ri_kernel_cutoff, seed = seed,
              period = results.period[1], start_date = results.start_date[1], end_date = results.end_date[1])
-    return DiDIntResult(results, att_st, specs)
+    return DiDIntResult(results, att_rt, specs)
 end
 
 ###########################################################################################
 # Section 2: Long differences                                                             #
 #                                                                                         #
-# A long difference is the change in a region's lambda between a period t and r1, the      #
+# A long difference is the change in a region's lambda between a period t and g1, the      #
 # period just before a cohort's treatment time g (Karim & Webb 2025, eq. 46). Each        #
-# (t, r1) pair is a "cell" of cohort g. The treated regions of cohort g and their          #
+# (t, g1) pair is a "cell" of cohort g. The treated regions of cohort g and their          #
 # controls each have one long difference per cell.                                        #
 ###########################################################################################
 
-function long_difference_rows(region::AbstractString, t::AbstractVector, r1::AbstractVector, treated_time::AbstractVector,
+function long_difference_rows(region::AbstractString, t::AbstractVector, g1::AbstractVector, treated_time::AbstractVector,
                               treat::Int, lambdas::AbstractDict, n_obs::AbstractDict)
 
-    # Long differences of one region in the cells (t[j], r1[j]) of the cohorts treated_time[j]:
-    #   diff        lambda_{s,t} - lambda_{s,r1} (missing if the region is not observed in t or r1)
-    #   n           observations behind the long difference, n_{s,t} + n_{s,r1}
-    #   n_t         observations in period t, n_{s,t}
-    #   lambda_idx  positions of (lambda_{s,r1}, lambda_{s,t}) in the covariance matrix of the
+    # Long differences of one region in the cells (t[j], g1[j]) of the cohorts treated_time[j]:
+    #   diff        lambda_{r,t} - lambda_{r,g1} (missing if the region is not observed in t or g1)
+    #   n           observations behind the long difference, n_{r,t} + n_{r,g1}
+    #   n_t         observations in period t, n_{r,t}
+    #   lambda_idx  positions of (lambda_{r,g1}, lambda_{r,t}) in the covariance matrix of the
     #               lambdas, always in that order (edge_case_se relies on it)
     # `treat` labels the rows: 1 treated, 0 control, -1 only used by randomization inference.
     diffs = Vector{Union{Float64, Missing}}(missing, length(t))
@@ -598,22 +598,22 @@ function long_difference_rows(region::AbstractString, t::AbstractVector, r1::Abs
     n_t = Vector{Int}(undef, length(t))
     for j in eachindex(t)
         lambda_t = get(lambdas, (region, t[j]), nothing)
-        lambda_r1 = get(lambdas, (region, r1[j]), nothing)
-        if !isnothing(lambda_t) && !isnothing(lambda_r1)
-            diffs[j] = lambda_t.lambda - lambda_r1.lambda
-            lambda_indices[j] = (lambda_r1.index, lambda_t.index)
+        lambda_g1 = get(lambdas, (region, g1[j]), nothing)
+        if !isnothing(lambda_t) && !isnothing(lambda_g1)
+            diffs[j] = lambda_t.lambda - lambda_g1.lambda
+            lambda_indices[j] = (lambda_g1.index, lambda_t.index)
         end
         n_t[j] = get(n_obs, (region, t[j]), 0)
-        n[j] = n_t[j] + get(n_obs, (region, r1[j]), 0)
+        n[j] = n_t[j] + get(n_obs, (region, g1[j]), 0)
     end
-    return DataFrame(region = region, treated_time = treated_time, t = t, r1 = r1, diff = diffs, treat = treat,
+    return DataFrame(region = region, treated_time = treated_time, t = t, g1 = g1, diff = diffs, treat = treat,
                      n = n, n_t = n_t, lambda_idx = lambda_indices)
 end
 
 function construct_diff_df(lambda_df, treated_regions, treatment_times, time_to_index, match_to_these_dates, use_pre_controls,
                            data_copy; jackknife = false, without = nothing)
 
-    # Build the long differences behind every ATT(s,t). Returns
+    # Build the long differences behind every ATT(r,t). Returns
     #   diff_df     the long differences of the treated regions in their own cohort's cells
     #               (treat = 1) and those of their controls in the same cells (treat = 0)
     #   ri_diff_df  the long differences of the treated regions in the cells of the other cohorts
@@ -634,24 +634,24 @@ function construct_diff_df(lambda_df, treated_regions, treatment_times, time_to_
     cell_counts = combine(groupby(data_copy, [:region_71X9yTx, :time_dmG5fpM]), nrow => :n)
     n_obs = Dict(zip(zip(cell_counts.region_71X9yTx, cell_counts.time_dmG5fpM), cell_counts.n))
 
-    empty_diff_df() = DataFrame(region = String[], treated_time = Date[], t = Date[], r1 = Date[], diff = Float64[],
+    empty_diff_df() = DataFrame(region = String[], treated_time = Date[], t = Date[], g1 = Date[], diff = Float64[],
                                 treat = Int[], n = Int[], n_t = Int[], lambda_idx = Union{Tuple{Int, Int}, Missing}[])
     periods_since_treatment(df) = [time_to_index[t] - time_to_index[g] for (t, g) in zip(df.t, df.treated_time)]
 
-    # Treated regions: one long difference for every period after r1 in which the region is observed
+    # Treated regions: one long difference for every period after g1 in which the region is observed
     pieces = DataFrame[]
-    for (s, g) in zip(treated_regions, treatment_times)
-        r1 = match_to_these_dates[time_to_index[g] - 1]
-        t = sort(lambda_df.time[(lambda_df.region .== s) .& (lambda_df.time .> r1)])
-        push!(pieces, long_difference_rows(s, t, fill(r1, length(t)), fill(g, length(t)), 1, lambdas, n_obs))
+    for (r, g) in zip(treated_regions, treatment_times)
+        g1 = match_to_these_dates[time_to_index[g] - 1]
+        t = sort(lambda_df.time[(lambda_df.region .== r) .& (lambda_df.time .> g1)])
+        push!(pieces, long_difference_rows(r, t, fill(g1, length(t)), fill(g, length(t)), 1, lambdas, n_obs))
     end
     diff_df = vcat(empty_diff_df(), pieces...)
 
     # Control regions: the same cells as the treated regions
-    cells = unique(select(diff_df, :t, :r1, :treated_time))
+    cells = unique(select(diff_df, :t, :g1, :treated_time))
     unique_regions = unique(lambda_df.region)
     control_regions = setdiff(unique_regions, treated_regions)
-    pieces = [long_difference_rows(c, cells.t, cells.r1, cells.treated_time, 0, lambdas, n_obs) for c in control_regions]
+    pieces = [long_difference_rows(c, cells.t, cells.g1, cells.treated_time, 0, lambdas, n_obs) for c in control_regions]
     diff_df = vcat(diff_df, pieces...)
     diff_df.time_since_treatment = periods_since_treatment(diff_df)
 
@@ -659,9 +659,9 @@ function construct_diff_df(lambda_df, treated_regions, treatment_times, time_to_
     # use_pre_controls, as not-yet-treated controls)
     if !jackknife || use_pre_controls
         pieces = DataFrame[]
-        for (s, g) in zip(treated_regions, treatment_times)
-            other_cells = unique(select(diff_df[(diff_df.region .!= s) .& (diff_df.treated_time .!= g), :], :t, :r1, :treated_time))
-            push!(pieces, long_difference_rows(s, other_cells.t, other_cells.r1, other_cells.treated_time, -1, lambdas, n_obs))
+        for (r, g) in zip(treated_regions, treatment_times)
+            other_cells = unique(select(diff_df[(diff_df.region .!= r) .& (diff_df.treated_time .!= g), :], :t, :g1, :treated_time))
+            push!(pieces, long_difference_rows(r, other_cells.t, other_cells.g1, other_cells.treated_time, -1, lambdas, n_obs))
         end
         ri_diff_df = vcat(empty_diff_df(), pieces...)
         ri_diff_df.time_since_treatment = periods_since_treatment(ri_diff_df)
@@ -670,8 +670,8 @@ function construct_diff_df(lambda_df, treated_regions, treatment_times, time_to_
     # With use_pre_controls, a treated region is a control in the cells of other cohorts whose
     # period t comes before its own treatment time: move those rows to diff_df
     if use_pre_controls
-        for (t,s) in zip(treatment_times, treated_regions)
-            ri_diff_df[ri_diff_df.region .== s .&& ri_diff_df.t .< t, "treat"] .= 0
+        for (t,r) in zip(treatment_times, treated_regions)
+            ri_diff_df[ri_diff_df.region .== r .&& ri_diff_df.t .< t, "treat"] .= 0
         end
         diff_df = vcat(diff_df, ri_diff_df[ri_diff_df.treat .== 0,:])
         ri_diff_df = ri_diff_df[ri_diff_df.treat .== -1,:]
@@ -680,10 +680,10 @@ function construct_diff_df(lambda_df, treated_regions, treatment_times, time_to_
         if isempty(control_regions)
             # Without never-treated regions, drop the cells that have no treated-control pair
             diff_df = subset(
-                        groupby(diff_df, [:t, :r1]),
+                        groupby(diff_df, [:t, :g1]),
                         :treat => x -> any(x .== 1) && any(x .== 0)
                       )
-            ri_diff_df = semijoin(ri_diff_df, diff_df, on=[:t, :r1])
+            ri_diff_df = semijoin(ri_diff_df, diff_df, on=[:t, :g1])
         end
     end
 
@@ -691,14 +691,14 @@ function construct_diff_df(lambda_df, treated_regions, treatment_times, time_to_
     if any(ismissing.(diff_df.diff))
         diff_df = dropmissing(diff_df, :diff)
         diff_df = subset(
-                        groupby(diff_df, [:t, :r1]),
+                        groupby(diff_df, [:t, :g1]),
                         :treat => x -> any(x .== 1) && any(x .== 0)
                       )
         if nrow(diff_df) == 0 && !jackknife
             error("Could not find a single pair of non-missing valued treated & untreated differences for the same (g,t) group.\nUnable to compute any ATTs.")
         end
         if !jackknife
-            ri_diff_df = semijoin(ri_diff_df, diff_df, on=[:t, :r1])
+            ri_diff_df = semijoin(ri_diff_df, diff_df, on=[:t, :g1])
             ri_diff_df = dropmissing(ri_diff_df, :diff)
         end
     end
@@ -716,10 +716,10 @@ function check_prior_to_ri(diff_df, ri_diff_df)
     # needs each region's long difference in every cell. Returns false, with a warning, if a
     # region lacks one.
     combined_df = vcat(diff_df, ri_diff_df)
-    required_cells = Set(zip(combined_df.t, combined_df.r1))
-    cells_of_region = Dict{String, Set{Tuple{Date, Date}}}(s => Set{Tuple{Date, Date}}() for s in unique(combined_df.region))
-    for (s, t, r1, diff) in zip(combined_df.region, combined_df.t, combined_df.r1, combined_df.diff)
-        ismissing(diff) || push!(cells_of_region[s], (t, r1))
+    required_cells = Set(zip(combined_df.t, combined_df.g1))
+    cells_of_region = Dict{String, Set{Tuple{Date, Date}}}(r => Set{Tuple{Date, Date}}() for r in unique(combined_df.region))
+    for (r, t, g1, diff) in zip(combined_df.region, combined_df.t, combined_df.g1, combined_df.diff)
+        ismissing(diff) || push!(cells_of_region[r], (t, g1))
     end
     randomize = all(length(cells) == length(required_cells) for cells in values(cells_of_region))
     if !randomize
@@ -730,39 +730,39 @@ end
 
 function long_difference_lookup(long_diffs::AbstractDataFrame)
 
-    # (region, t, r1) => (diff, n, n_t) for every non-missing long difference
+    # (region, t, g1) => (diff, n, n_t) for every non-missing long difference
     lookup = Dict{Tuple{String, Date, Date}, NamedTuple{(:diff, :n, :n_t), Tuple{Float64, Float64, Float64}}}()
     for row in eachrow(long_diffs)
         ismissing(row.diff) && continue
-        lookup[(row.region, row.t, row.r1)] = (diff = Float64(row.diff), n = Float64(row.n), n_t = Float64(row.n_t))
+        lookup[(row.region, row.t, row.g1)] = (diff = Float64(row.diff), n = Float64(row.n), n_t = Float64(row.n_t))
     end
     return lookup
 end
 
 ###########################################################################################
-# Section 3: ATT(s,t), sub-aggregates and the aggregate ATT                               #
+# Section 3: ATT(r,t), sub-aggregates and the aggregate ATT                               #
 #                                                                                         #
-# ATT(s,t) is estimated for every treated region s and post-treatment period t (Karim &    #
-# Webb 2025, eq. 48). Every sub-aggregate is a weighted mean of ATT(s,t)'s and the        #
+# ATT(r,t) is estimated for every treated region r and post-treatment period t (Karim &    #
+# Webb 2025, eq. 48). Every sub-aggregate is a weighted mean of ATT(r,t)'s and the        #
 # aggregate ATT a weighted mean of sub-aggregates (eq. 49; Callaway & Sant'Anna 2021),    #
 # so no regression ever pools long differences from different cells.                      #
 ###########################################################################################
 
 # For each aggregation: the suffix of its sub-aggregate columns (att_cohort, se_att_cohort, ...)
-# and its key columns as (results column, ATT(s,t) table column, element type). The key columns
-# define the groups of ATT(s,t)'s that are averaged. The results columns are the public output
+# and its key columns as (results column, ATT(r,t) table column, element type). The key columns
+# define the groups of ATT(r,t)'s that are averaged. The results columns are the public output
 # names that the Stata and R wrappers rely on.
 const SUB_AGG_SPECS = Dict(
     "cohort"   => (suffix = "att_cohort", keys = [(:treatment_time, :gvar, Date)]),
-    "simple"   => (suffix = "att_gt", keys = [(:r1, :r1, Date), (:time, :t, Date), (:gvar, :gvar, Date)]),
-    "region"    => (suffix = "att_s", keys = [(:region, :region, String)]),
-    "sgt"      => (suffix = "att_sgt", keys = [(:region, :region, String), (:gvar, :gvar, Date), (:t, :t, Date)]),
+    "simple"   => (suffix = "att_gt", keys = [(:g1, :g1, Date), (:time, :t, Date), (:gvar, :gvar, Date)]),
+    "region"   => (suffix = "att_r", keys = [(:region, :region, String)]),
+    "rgt"      => (suffix = "att_rgt", keys = [(:region, :region, String), (:gvar, :gvar, Date), (:t, :t, Date)]),
     "time"     => (suffix = "att_t", keys = [(:periods_post_treat, :periods_post_treat, Float64)]),
     "calendar" => (suffix = "att_calendar", keys = [(:t, :t, Date)]),
     # Policy aggregations (Austin, Strumpf, Karim & Webb 2026): the same groups within each
     # policy. "policy" has one sub-aggregate per policy, the policy's ATT itself.
     "policy"          => (suffix = "att_p", keys = [(:policy, :policy, String)]),
-    "policy_gt"       => (suffix = "att_gt", keys = [(:policy, :policy, String), (:r1, :r1, Date), (:time, :t, Date), (:gvar, :gvar, Date)]),
+    "policy_gt"       => (suffix = "att_gt", keys = [(:policy, :policy, String), (:g1, :g1, Date), (:time, :t, Date), (:gvar, :gvar, Date)]),
     "policy_cohort"   => (suffix = "att_cohort", keys = [(:policy, :policy, String), (:treatment_time, :gvar, Date)]),
     "policy_calendar" => (suffix = "att_calendar", keys = [(:policy, :policy, String), (:t, :t, Date)]),
     "policy_time"     => (suffix = "att_t", keys = [(:policy, :policy, String), (:periods_post_treat, :periods_post_treat, Float64)]),
@@ -770,22 +770,22 @@ const SUB_AGG_SPECS = Dict(
 
 is_policy_agg(agg::AbstractString) = startswith(agg, "policy")
 
-# Columns of the ATT(s,t) table that define the groups of an aggregation
+# Columns of the ATT(r,t) table that define the groups of an aggregation
 group_columns(agg::AbstractString) = [att_col for (_, att_col, _) in SUB_AGG_SPECS[agg].keys]
 
 # Inference columns reported for an estimate column, e.g. "att_p" -> "se_att_p", ...
 inference_columns(estimate::AbstractString) = [prefix * estimate for prefix in ["se_", "pval_", "jknifese_", "jknifepval_", "ri_pval_"]]
 
 # Policy options when none are given: one common policy, no pooling
-default_policy_options(treated_regions) = (labels = Dict(s => DEFAULT_POLICY for s in treated_regions),
+default_policy_options(treated_regions) = (labels = Dict(r => DEFAULT_POLICY for r in treated_regions),
                                           pooled = false, weighting = "equal")
 
-# The (cohort, period) cells of the observed ATT(s,t)'s, with their base period and event time
-att_st_cells(att_st::DataFrame) = sort(unique(att_st[:, [:gvar, :t, :r1, :periods_post_treat]]), [:gvar, :t])
+# The (cohort, period) cells of the observed ATT(r,t)'s, with their base period and event time
+att_rt_cells(att_rt::DataFrame) = sort(unique(att_rt[:, [:gvar, :t, :g1, :periods_post_treat]]), [:gvar, :t])
 
 function result_key(results::DataFrame, i::Integer, agg::AbstractString)
 
-    # Key tuple of results row i, with the event time as an Int as in the ATT(s,t) table
+    # Key tuple of results row i, with the event time as an Int as in the ATT(r,t) table
     return Tuple(coltype === Float64 ? Int(results[i, col]) : results[i, col]
                  for (col, _, coltype) in SUB_AGG_SPECS[agg].keys)
 end
@@ -825,7 +825,7 @@ end
 
 function control_weights(long_diffs::DataFrame, weighting::AbstractString)
 
-    # Weights of the long differences in an ATT(s,t) regression: their observation counts n
+    # Weights of the long differences in an ATT(r,t) regression: their observation counts n
     # under weighting = "diff" or "both", otherwise unweighted. The treated region's own weight
     # cancels, so these only weight the controls against each other.
     if in(weighting, ["diff", "both"])
@@ -837,30 +837,30 @@ function control_weights(long_diffs::DataFrame, weighting::AbstractString)
     end
 end
 
-function slope_change_term(fit::CovariateFit, source_region, t, r1, target_region)
+function slope_change_term(fit::CovariateFit, source_region, t, g1, target_region)
 
     # Covariate term of an integrated long difference (Karim & Webb 2025, eqs. 46-47):
-    # (gamma_{source,t} - gamma_{source,r1})' xbar_{target,t}, the change in the source region's
+    # (gamma_{source,t} - gamma_{source,g1})' xbar_{target,t}, the change in the source region's
     # slopes evaluated at the target (treated) region's period-t covariate means. Because f(X) is
     # linear, integrating over the target's covariate distribution reduces to its mean.
-    return dot(fit.slopes[(source_region, t)] .- fit.slopes[(source_region, r1)], fit.xbar[(target_region, t)])
+    return dot(fit.slopes[(source_region, t)] .- fit.slopes[(source_region, g1)], fit.xbar[(target_region, t)])
 end
 
 function dropped_covariate_effects(fit::CovariateFit, diff_df::DataFrame)
 
-    # ccc = "int": the ATT(s,t)'s that depend on which covariates a cell's regression drops.
+    # ccc = "int": the ATT(r,t)'s that depend on which covariates a cell's regression drops.
     # A cell k that drops covariates (they do not vary there, or are collinear with covariates
     # listed before them) has slopes that its data do not determine: any multiple of a vector
     # n in the null space of its centered covariates can be added to them without changing its
     # fit. Its fitted value at covariate values x, ybar_k + gamma_k' (x - xbar_k), is the same
     # for all of those slopes if and only if n' (x - xbar_k) = 0 for every such n.
-    # In ATT(s,t) the cells (s,r1), (c,t) and (c,r1) of the treated region s and of each of its
-    # controls c are evaluated at x = xbar_{s,t} (Karim & Webb 2025, eqs. 46-47). The treated
-    # cell (s,t) is evaluated at its own means and is never affected.
-    # The condition is tested with a relative tolerance: |n' (xbar_{s,t} - xbar_k)| must not
+    # In ATT(r,t) the cells (r,g1), (c,t) and (c,g1) of the treated region r and of each of its
+    # controls c are evaluated at x = xbar_{r,t} (Karim & Webb 2025, eqs. 46-47). The treated
+    # cell (r,t) is evaluated at its own means and is never affected.
+    # The condition is tested with a relative tolerance: |n' (xbar_{r,t} - xbar_k)| must not
     # exceed IDENTIFICATION_RTOL times sum_i |n_i| scale_i, where scale_i is the root mean
     # square of covariate i over the data.
-    # Returns one entry per (ATT(s,t), cell) pair that fails it, with the covariates dropped in
+    # Returns one entry per (ATT(r,t), cell) pair that fails it, with the covariates dropped in
     # that cell that are responsible, and for each whether it was dropped for being collinear
     # with covariates entered before it (true) or for not varying in the cell (false).
     effects = NamedTuple{(:region, :t, :cell, :covariates, :collinear),
@@ -877,28 +877,28 @@ function dropped_covariate_effects(fit::CovariateFit, diff_df::DataFrame)
                            collinear = [count(!iszero, n) > 1 for n in eachcol(basis)])
                   for (cell, basis) in fit.null_space)
 
-    # Add an entry if the fitted value of `cell` at the covariate means `target` of ATT(s,t)
+    # Add an entry if the fitted value of `cell` at the covariate means `target` of ATT(r,t)
     # depends on the cell's dropped covariates
-    function check!(s, t, target, cell)
+    function check!(r, t, target, cell)
         check = get(checks, cell, nothing)
         isnothing(check) && return nothing
         fails = [abs(dot(view(check.basis, :, j), target) - check.own[j]) > check.tolerance[j] for j in eachindex(check.own)]
-        any(fails) && push!(effects, (region = s, t = t, cell = cell, covariates = check.dropped[fails],
+        any(fails) && push!(effects, (region = r, t = t, cell = cell, covariates = check.dropped[fails],
                                       collinear = check.collinear[fails]))
         return nothing
     end
 
     control_regions = Dict{Tuple{Date, Date}, Vector{String}}()
     for row in findall(diff_df.treat .== 0)
-        push!(get!(control_regions, (diff_df.t[row], diff_df.r1[row]), String[]), diff_df.region[row])
+        push!(get!(control_regions, (diff_df.t[row], diff_df.g1[row]), String[]), diff_df.region[row])
     end
     for row in findall(diff_df.treat .== 1)
-        s, t, r1 = diff_df.region[row], diff_df.t[row], diff_df.r1[row]
-        target = fit.xbar[(s, t)]
-        check!(s, t, target, (s, r1))
-        for c in get(control_regions, (t, r1), String[])
-            check!(s, t, target, (c, t))
-            check!(s, t, target, (c, r1))
+        r, t, g1 = diff_df.region[row], diff_df.t[row], diff_df.g1[row]
+        target = fit.xbar[(r, t)]
+        check!(r, t, target, (r, g1))
+        for c in get(control_regions, (t, g1), String[])
+            check!(r, t, target, (c, t))
+            check!(r, t, target, (c, g1))
         end
     end
     return effects
@@ -906,10 +906,10 @@ end
 
 function warn_dropped_covariates_int(fit::CovariateFit, diff_df::DataFrame)
 
-    # One warning with the number of ATT(s,t)'s found by dropped_covariate_effects and the
+    # One warning with the number of ATT(r,t)'s found by dropped_covariate_effects and the
     # covariates responsible. The reasons given for dropping them are only those that occur:
     # not varying within a cell, or being collinear with covariates entered before them.
-    # Nothing is said about covariates that are dropped without affecting any ATT(s,t).
+    # Nothing is said about covariates that are dropped without affecting any ATT(r,t).
     effects = dropped_covariate_effects(fit, diff_df)
     isempty(effects) && return nothing
     n_att = length(unique((e.region, e.t) for e in effects))
@@ -921,7 +921,7 @@ function warn_dropped_covariates_int(fit::CovariateFit, diff_df::DataFrame)
              any_constant ? "do not vary within those cells" : "are collinear with other covariates within those cells"
     order = any_collinear ? " Which of the collinear covariates is dropped depends on the order in which they are " *
                             "entered in 'covariates'." : ""
-    @warn "Under ccc = \"int\", $n_att ATT(s,t) estimate" * (n_att == 1 ? " rests" : "s rest") *
+    @warn "Under ccc = \"int\", $n_att ATT(r,t) estimate" * (n_att == 1 ? " rests" : "s rest") *
           " on the assumption that some covariates have no effect in certain region-period cells: " * covariate_list *
           ". These covariates " * reason * ", so their effects there cannot be estimated, yet the cells are " *
           "evaluated at the treated region's covariate means, where the covariates take other values." * order
@@ -930,19 +930,19 @@ end
 
 function additive_att_shifts(shift::AbstractDict, diff_df::DataFrame, weighting::AbstractString)
 
-    # The change in every ATT(s,t) when each cell's lambda changes by shift[cell] (ccc = "add",
-    # where ATT(s,t) only depends on the lambdas): the change in the treated region's long
+    # The change in every ATT(r,t) when each cell's lambda changes by shift[cell] (ccc = "add",
+    # where ATT(r,t) only depends on the lambdas): the change in the treated region's long
     # difference minus the weighted mean of the changes in its controls' long differences,
-    # with the weights that build_att_st uses. Returns one value per treated long difference
+    # with the weights that build_att_rt uses. Returns one value per treated long difference
     # that has a control.
-    long_difference_shift(row) = shift[(diff_df.region[row], diff_df.t[row])] - shift[(diff_df.region[row], diff_df.r1[row])]
+    long_difference_shift(row) = shift[(diff_df.region[row], diff_df.t[row])] - shift[(diff_df.region[row], diff_df.g1[row])]
     control_rows = Dict{Tuple{Date, Date}, Vector{Int}}()
     for row in findall(diff_df.treat .== 0)
-        push!(get!(control_rows, (diff_df.t[row], diff_df.r1[row]), Int[]), row)
+        push!(get!(control_rows, (diff_df.t[row], diff_df.g1[row]), Int[]), row)
     end
     changes = Float64[]
     for row in findall(diff_df.treat .== 1)
-        controls = get(control_rows, (diff_df.t[row], diff_df.r1[row]), Int[])
+        controls = get(control_rows, (diff_df.t[row], diff_df.g1[row]), Int[])
         isempty(controls) && continue
         v = weighting in ["diff", "both"] ? Float64.(diff_df.n[controls]) : ones(length(controls))
         push!(changes, long_difference_shift(row) - sum(v .* long_difference_shift.(controls)) / sum(v))
@@ -958,7 +958,7 @@ function additive_warning_text(fit::CovariateFit)
               "has rank $(fit.additive_rank[1]) where $(fit.additive_rank[2]) is expected. The covariate-adjusted means " *
               "(the lambdas) are therefore not uniquely determined: they depend on which of the equally good " *
               "least-squares solutions is used. "
-    involved(shifts) = join(unique(vcat([s.covariates for s in shifts]...)), ", ")
+    involved(shifts) = join(unique(vcat([shift.covariates for shift in shifts]...)), ", ")
     causes = " Likely causes: a covariate that does not vary within any region-period cell of some region or of some " *
              "period, or covariates that are collinear within cells."
     return (opening = opening, involved = involved, causes = causes)
@@ -967,12 +967,12 @@ end
 function warn_additive_identification(fit::CovariateFit, diff_df::Union{DataFrame, Nothing} = nothing,
                                       weighting::AbstractString = "both")
 
-    # ccc = "add": one warning if the first-stage regression leaves the ATT(s,t)'s undetermined.
+    # ccc = "add": one warning if the first-stage regression leaves the ATT(r,t)'s undetermined.
     # For every direction in which the lambdas can move (see additive_lambda_shifts!), the
-    # ATT(s,t)'s are recomputed with the lambdas moved along it. Under "add" the ATT(s,t)'s are
-    # linear in the lambdas, so the change is the ATT(s,t) of the shifts themselves, and since
+    # ATT(r,t)'s are recomputed with the lambdas moved along it. Under "add" the ATT(r,t)'s are
+    # linear in the lambdas, so the change is the ATT(r,t) of the shifts themselves, and since
     # every least-squares solution is the package's solution plus a combination of these
-    # directions, the ATTs are unique if and only if no direction changes them. An ATT(s,t)
+    # directions, the ATTs are unique if and only if no direction changes them. An ATT(r,t)
     # counts as changed when it moves by more than IDENTIFICATION_RTOL times the largest shift
     # of a lambda. If none changes, nothing is said: the lambdas are not unique, but every
     # solution gives the same ATTs (for example a covariate that is constant within the cells
@@ -989,113 +989,113 @@ function warn_additive_identification(fit::CovariateFit, diff_df::Union{DataFram
 
     affecting = eltype(fit.lambda_shifts)[]
     changed = falses(count(diff_df.treat .== 1))
-    for s in fit.lambda_shifts
-        changes = additive_att_shifts(s.shift, diff_df, weighting)
-        moved = abs.(changes) .> IDENTIFICATION_RTOL * maximum(abs, values(s.shift))
+    for direction in fit.lambda_shifts
+        changes = additive_att_shifts(direction.shift, diff_df, weighting)
+        moved = abs.(changes) .> IDENTIFICATION_RTOL * maximum(abs, values(direction.shift))
         if any(moved)
-            push!(affecting, s)
+            push!(affecting, direction)
             changed[1:length(moved)] .|= moved
         end
     end
     n_changed = count(changed)
     n_changed == 0 && return nothing
-    @warn opening * "The ATT estimates are affected: $n_changed ATT(s,t) estimate" * (n_changed == 1 ? " depends" : "s depend") *
+    @warn opening * "The ATT estimates are affected: $n_changed ATT(r,t) estimate" * (n_changed == 1 ? " depends" : "s depend") *
           " on the solution used. Covariates involved: " * involved(affecting) * "." * causes
     return nothing
 end
 
-function build_att_st(diff_df::DataFrame, weighting::AbstractString, hc::AbstractString, vcov_lambda;
+function build_att_rt(diff_df::DataFrame, weighting::AbstractString, hc::AbstractString, vcov_lambda;
                       integration::Union{CovariateFit, Nothing} = nothing,
                       policies::Union{AbstractDict, Nothing} = nothing)
 
-    # The ATT(s,t) table: one row per treated region s and post-treatment period t, with
-    #   ATT(s,t) = long difference of s - weighted mean of the long differences of its controls
+    # The ATT(r,t) table: one row per treated region r and post-treatment period t, with
+    #   ATT(r,t) = long difference of r - weighted mean of the long differences of its controls
     # (Karim & Webb 2025, eq. 48). It is computed as the treat coefficient of the weighted
-    # regression of the long differences on [1, treat], using s's long difference and those of
-    # the controls in the same (t, r1) cell, which also gives its HC standard error.
+    # regression of the long differences on [1, treat], using r's long difference and those of
+    # the controls in the same (t, g1) cell, which also gives its HC standard error.
     # With `integration`, every long difference in the regression gains its covariate term
-    # evaluated at s's covariate means (eqs. 46-47), so a control's long difference depends
+    # evaluated at r's covariate means (eqs. 46-47), so a control's long difference depends
     # on the treated region it is compared with.
     # The single treated row has leverage 1, so HC2-HC4 standard errors are NaN. With exactly
     # two rows (one control) the regression SE is degenerate and the edge-case SE is used
-    # instead. An (s,t) without a control or whose regression cannot be estimated is dropped.
+    # instead. An (r,t) without a control or whose regression cannot be estimated is dropped.
     # `policies` gives each treated region's policy (one common policy if not given); the
     # controls do not depend on it.
     treated = sort(diff_df[diff_df.treat .== 1, :], [:region, :treated_time, :t])
     nrows = nrow(treated)
     float_column() = Vector{Union{Missing, Float64}}(missing, nrows)
-    att_st = DataFrame(region = treated.region, gvar = treated.treated_time, t = treated.t, r1 = treated.r1,
+    att_rt = DataFrame(region = treated.region, gvar = treated.treated_time, t = treated.t, g1 = treated.g1,
                        periods_post_treat = treated.time_since_treatment,
-                       policy = String[isnothing(policies) ? DEFAULT_POLICY : policies[s] for s in treated.region],
+                       policy = String[isnothing(policies) ? DEFAULT_POLICY : policies[r] for r in treated.region],
                        att = float_column(), se = float_column(), pval = float_column(),
                        n_t = treated.n_t, n = treated.n, n_controls = zeros(Int, nrows))
 
-    # Rows of the control long differences of each (t, r1) cell
+    # Rows of the control long differences of each (t, g1) cell
     control_rows = Dict{Tuple{Date, Date}, Vector{Int}}()
     for row in findall(diff_df.treat .== 0)
-        push!(get!(control_rows, (diff_df.t[row], diff_df.r1[row]), Int[]), row)
+        push!(get!(control_rows, (diff_df.t[row], diff_df.g1[row]), Int[]), row)
     end
 
     for i in 1:nrows
-        controls = diff_df[get(control_rows, (treated.t[i], treated.r1[i]), Int[]), :]
-        att_st.n_controls[i] = nrow(controls)
+        controls = diff_df[get(control_rows, (treated.t[i], treated.g1[i]), Int[]), :]
+        att_rt.n_controls[i] = nrow(controls)
         nrow(controls) == 0 && continue
         temp = vcat(treated[i:i, :], controls)
         X = convert(Matrix{Float64}, hcat(ones(nrow(temp)), temp.treat))
         Y = convert(Vector{Float64}, temp.diff)
         if !isnothing(integration)
-            Y .+= [slope_change_term(integration, source, treated.t[i], treated.r1[i], treated.region[i]) for source in temp.region]
+            Y .+= [slope_change_term(integration, source, treated.t[i], treated.g1[i], treated.region[i]) for source in temp.region]
         end
         result_dict = final_regression_results(X, Y, W = control_weights(temp, weighting), hc = hc)
-        att_st.att[i] = result_dict["beta_hat"]
+        att_rt.att[i] = result_dict["beta_hat"]
         if length(Y) != 2
-            att_st.se[i] = result_dict["beta_hat_se"]
+            att_rt.se[i] = result_dict["beta_hat_se"]
         elseif isnothing(integration)
-            att_st.se[i] = edge_case_se(temp.lambda_idx, vcov_lambda)
+            att_rt.se[i] = edge_case_se(temp.lambda_idx, vcov_lambda)
         else
-            att_st.se[i] = edge_case_se_integrated(integration, treated.region[i], controls.region[1], treated.t[i], treated.r1[i])
+            att_rt.se[i] = edge_case_se_integrated(integration, treated.region[i], controls.region[1], treated.t[i], treated.g1[i])
         end
-        att_st.pval[i] = result_dict["pval_att"]
+        att_rt.pval[i] = result_dict["pval_att"]
     end
-    att_st = att_st[(att_st.n_controls .> 0) .& .!ismissing.(att_st.att), :]
-    if nrow(att_st) == 0
-        error("Could not estimate a single ATT(s,t): no treated region has a long difference with a valid control in the same period.")
+    att_rt = att_rt[(att_rt.n_controls .> 0) .& .!ismissing.(att_rt.att), :]
+    if nrow(att_rt) == 0
+        error("Could not estimate a single ATT(r,t): no treated region has a long difference with a valid control in the same period.")
     end
-    return att_st
+    return att_rt
 end
 
-function treated_unit_weights(att_st::AbstractDataFrame, weighting::AbstractString)
+function treated_unit_weights(att_rt::AbstractDataFrame, weighting::AbstractString)
 
-    # Weight u_{s,t} of each ATT(s,t) within its sub-aggregate: n_{s,t}, the treated region's
+    # Weight u_{r,t} of each ATT(r,t) within its sub-aggregate: n_{r,t}, the treated region's
     # observations in period t, under weighting = "att" or "both", and 1 otherwise. With these
     # weights a sub-aggregate is the effect on the average treated observation of its group
-    # (the weights pi_{s|g,t} of Austin, Strumpf, Karim & Webb 2026, Section 3.1).
+    # (the weights pi_{r|g,t} of Austin, Strumpf, Karim & Webb 2026, Section 3.1).
     # The three averages and what `weighting` weights in each:
-    #   weighting   control c in an ATT(s,t)   ATT(s,t) in a sub-aggregate   sub-aggregate j in the aggregate
-    #   "both"      n_{c,t} + n_{c,r1}         n_{s,t}                       N_j = sum of its n_{s,t}
-    #   "att"       1                          n_{s,t}                       N_j
-    #   "diff"      n_{c,t} + n_{c,r1}         1                             1
+    #   weighting   control c in an ATT(r,t)   ATT(r,t) in a sub-aggregate   sub-aggregate j in the aggregate
+    #   "both"      n_{c,t} + n_{c,g1}         n_{r,t}                       N_j = sum of its n_{r,t}
+    #   "att"       1                          n_{r,t}                       N_j
+    #   "diff"      n_{c,t} + n_{c,g1}         1                             1
     #   "none"      1                          1                             1
-    return weighting in ["att", "both"] ? Float64.(att_st.n_t) : ones(nrow(att_st))
+    return weighting in ["att", "both"] ? Float64.(att_rt.n_t) : ones(nrow(att_rt))
 end
 
-function sub_aggregate_results(att_st::DataFrame, agg::AbstractString, weighting::AbstractString,
+function sub_aggregate_results(att_rt::DataFrame, agg::AbstractString, weighting::AbstractString,
                                hc::AbstractString; pooled::Bool = false)
 
-    # Each sub-aggregate is the u-weighted mean of the ATT(s,t)'s in its group (for the policy
+    # Each sub-aggregate is the u-weighted mean of the ATT(r,t)'s in its group (for the policy
     # aggregations, the same groups within each policy).
-    # Its HC SE comes from the weighted regression of those ATT(s,t)'s on a constant. This treats
+    # Its HC SE comes from the weighted regression of those ATT(r,t)'s on a constant. This treats
     # them as independent, which can understate the SE when they share controls; the jackknife
     # and the randomization inference do not have that problem.
-    # A group with a single ATT(s,t) reports that ATT(s,t)'s own SE and p-value. The weight of a
+    # A group with a single ATT(r,t) reports that ATT(r,t)'s own SE and p-value. The weight of a
     # group in the aggregate ATT (the second weighting level) is the sum of its n_t under
     # weighting = "att"/"both".
     spec = SUB_AGG_SPECS[agg]
     group_cols = group_columns(agg)
-    u = treated_unit_weights(att_st, weighting)
+    u = treated_unit_weights(att_rt, weighting)
 
     # Groups in output order: by key, except regions, which use custom_sort_order
-    groups = unique(att_st[:, group_cols])
+    groups = unique(att_rt[:, group_cols])
     if agg == "region"
         groups = groups[sortperm(custom_sort_order.(groups.region)), :]
     else
@@ -1104,14 +1104,14 @@ function sub_aggregate_results(att_st::DataFrame, agg::AbstractString, weighting
 
     results = init_results(agg, nrow(groups); pooled = pooled)
     for i in 1:nrow(groups)
-        in_group = trues(nrow(att_st))
+        in_group = trues(nrow(att_rt))
         for col in group_cols
-            in_group .&= att_st[!, col] .== groups[i, col]
+            in_group .&= att_rt[!, col] .== groups[i, col]
         end
         for (col, att_col, _) in spec.keys
             results[i, col] = groups[i, att_col]
         end
-        rows = att_st[in_group, :]
+        rows = att_rt[in_group, :]
         if nrow(rows) == 1
             results[i, spec.suffix] = rows.att[1]
             results[i, "se_" * spec.suffix] = rows.se[1]
@@ -1130,13 +1130,13 @@ function sub_aggregate_results(att_st::DataFrame, agg::AbstractString, weighting
     return results
 end
 
-function custom_sort_order(s)
+function custom_sort_order(r)
 
     # Sort key for region names: names that are not integers first, alphabetically, then
     # integer names in numeric order
-    parsed = tryparse(Int, s)
+    parsed = tryparse(Int, r)
     if isnothing(parsed)
-        (0, lowercase(s))
+        (0, lowercase(r))
     else
         (1, parsed)
     end
@@ -1180,9 +1180,9 @@ end
 
 function policy_pool_weights(table::AbstractDataFrame, policies::AbstractVector, policy_weighting::AbstractString)
 
-    # Weight omega_p of each policy in the pooled ATT, from a table of ATT(s,t)'s: "equal" 1,
+    # Weight omega_p of each policy in the pooled ATT, from a table of ATT(r,t)'s: "equal" 1,
     # "treated_obs" the policy's treated observations (sum of n_t), "treated_cells" its number
-    # of ATT(s,t)'s, "treated_regions" its number of treated regions. Normalized to sum to 1.
+    # of ATT(r,t)'s, "treated_regions" its number of treated regions. Normalized to sum to 1.
     weights = map(policies) do p
         rows = table.policy .== p
         if policy_weighting == "equal"
@@ -1198,7 +1198,7 @@ function policy_pool_weights(table::AbstractDataFrame, policies::AbstractVector,
     return weights ./ sum(weights)
 end
 
-function policy_att_results(results::DataFrame, att_st::DataFrame, agg::AbstractString, weighting::AbstractString,
+function policy_att_results(results::DataFrame, att_rt::DataFrame, agg::AbstractString, weighting::AbstractString,
                             hc::AbstractString, policy)
 
     # Top-level estimates of the policy aggregations (Austin, Strumpf, Karim & Webb 2026). Each
@@ -1243,7 +1243,7 @@ function policy_att_results(results::DataFrame, att_st::DataFrame, agg::Abstract
     # freedom). With a single policy it is that policy's ATT.
     if policy.pooled
         first_rows = [findfirst(results.policy .== p) for p in policies]
-        omega = policy_pool_weights(att_st, policies, policy.weighting)
+        omega = policy_pool_weights(att_rt, policies, policy.weighting)
         results.policy_weights[first_rows] = omega
         if length(policies) == 1
             results.att_pool[1] = results.att_p[1]
@@ -1267,7 +1267,7 @@ end
 function final_regression_results(X::Matrix, Y::Vector; W::Vector = [nothing], hc::AbstractString = "hc1")
 
     # Least squares of Y on X, weighted by W if weights are given, for the small second-stage
-    # regressions (an ATT(s,t) from long differences, a sub-aggregate from ATT(s,t)'s, the
+    # regressions (an ATT(r,t) from long differences, a sub-aggregate from ATT(r,t)'s, the
     # aggregate from sub-aggregates). Rows with a missing value are dropped. Returns the last
     # coefficient ("beta_hat"), its HC standard error ("beta_hat_se") and its two-sided p-value
     # from a t distribution with n - k degrees of freedom ("pval_att"). The standard error and
@@ -1313,28 +1313,28 @@ function final_regression_results(X::Matrix, Y::Vector; W::Vector = [nothing], h
     return Dict("beta_hat" => beta_hat[k], "beta_hat_se" => beta_hat_se, "pval_att" => pval_att)
 end
 
-# Edge case: an ATT(s,t) with exactly one control c. Its regression has two rows and two
+# Edge case: an ATT(r,t) with exactly one control c. Its regression has two rows and two
 # parameters, fits both rows exactly, and has no residuals to build a standard error from.
 # With edgecase = true the variance is instead recovered from the first stage:
-#   ATT(s,t) = (lambda_{s,t} - lambda_{s,r1}) - (lambda_{c,t} - lambda_{c,r1}),
+#   ATT(r,t) = (lambda_{r,t} - lambda_{r,g1}) - (lambda_{c,t} - lambda_{c,g1}),
 # a combination of four first-stage estimates whose covariances the first stage can provide.
 # Both functions below assume that observations in different region-period cells are
 # independent, as in repeated cross-sections. With panel data the same individuals appear in a
-# region's r1 and t cells, their estimates are correlated, and that covariance is omitted.
+# region's g1 and t cells, their estimates are correlated, and that covariance is omitted.
 
 function edge_case_se(lambda_indices, vcov_lambda)
 
     # Edge-case SE without integrated covariate terms (every ccc without covariates; "hom",
-    # "region" and "time" with covariates). With a = (-1, 1, 1, -1) on (lambda_{s,r1},
-    # lambda_{s,t}, lambda_{c,r1}, lambda_{c,t}),
+    # "region" and "time" with covariates). With a = (-1, 1, 1, -1) on (lambda_{r,g1},
+    # lambda_{r,t}, lambda_{c,g1}, lambda_{c,t}),
     #   Var(ATT) = a' V a
-    #            = the four variances - 2 Cov(lambda_{s,r1}, lambda_{s,t}) - 2 Cov(lambda_{c,r1}, lambda_{c,t})
-    #              - 2 Cov(diff_s, diff_c),
-    # where V is the covariance matrix of the lambdas (vcov_lambda) and diff_s, diff_c are the
+    #            = the four variances - 2 Cov(lambda_{r,g1}, lambda_{r,t}) - 2 Cov(lambda_{c,g1}, lambda_{c,t})
+    #              - 2 Cov(diff_r, diff_c),
+    # where V is the covariance matrix of the lambdas (vcov_lambda) and diff_r, diff_c are the
     # two long differences. Which covariances are nonzero depends on the ccc (under "int" all
     # of them are zero, as every cell is estimated separately), so one formula serves them all.
-    # Each element of lambda_indices is (index of lambda_r1, index of lambda_t) for one region;
-    # Cov(diff_s, diff_c) is only computed correctly if both regions use this same order.
+    # Each element of lambda_indices is (index of lambda_g1, index of lambda_t) for one region;
+    # Cov(diff_r, diff_c) is only computed correctly if both regions use this same order.
     # Without the covariance matrix (edgecase = false) the SE is missing.
     isnothing(vcov_lambda) && return missing
 
@@ -1357,26 +1357,26 @@ function edge_case_se(lambda_indices, vcov_lambda)
 
 end
 
-function edge_case_se_integrated(fit::CovariateFit, treated, control, t, r1)
+function edge_case_se_integrated(fit::CovariateFit, treated, control, t, g1)
 
-    # Edge-case SE of an integrated ATT(s,t) with a single control under ccc = "int" with
+    # Edge-case SE of an integrated ATT(r,t) with a single control under ccc = "int" with
     # covariates, where the covariate terms of the long differences (Karim & Webb 2025,
-    # eqs. 46-47) do not cancel. With xbar = xbar_{s,t}, the covariate means of the treated
-    # cell, ATT(s,t) combines the fitted values of four cells' regressions at xbar:
-    #   ATT(s,t) = (lambda_{s,t} + gamma_{s,t}' xbar) - (lambda_{s,r1} + gamma_{s,r1}' xbar)
-    #            - (lambda_{c,t} + gamma_{c,t}' xbar) + (lambda_{c,r1} + gamma_{c,r1}' xbar).
+    # eqs. 46-47) do not cancel. With xbar = xbar_{r,t}, the covariate means of the treated
+    # cell, ATT(r,t) combines the fitted values of four cells' regressions at xbar:
+    #   ATT(r,t) = (lambda_{r,t} + gamma_{r,t}' xbar) - (lambda_{r,g1} + gamma_{r,g1}' xbar)
+    #            - (lambda_{c,t} + gamma_{c,t}' xbar) + (lambda_{c,g1} + gamma_{c,g1}' xbar).
     # The variance is taken conditional on the observed covariates, so xbar is fixed. The four
     # regressions use separate observations and are independent, so the variances of the four
     # fitted values add up:
-    #   Var(ATT(s,t) | X) = sum over the 4 cells k of
+    #   Var(ATT(r,t) | X) = sum over the 4 cells k of
     #                       Var(lambda_k) + 2 xbar' Cov(gamma_k, lambda_k) + xbar' Var(gamma_k) xbar
     #                     = sum over k of a' V_k a,   a = (1, xbar),
     # with V_k the HC covariance of cell k's (lambda, gamma). The sampling variability of
-    # xbar_{s,t} itself is not included. Without covariates this is the sum of the four
+    # xbar_{r,t} itself is not included. Without covariates this is the sum of the four
     # Var(lambda_k), which is what edge_case_se computes.
     # Like every edge-case SE it assumes that the cells are independent, which holds for
     # repeated cross-sections but not for panel data.
-    cells = [(treated, t), (treated, r1), (control, t), (control, r1)]
+    cells = [(treated, t), (treated, g1), (control, t), (control, g1)]
     all(haskey(fit.cell_vcov, cell) for cell in cells) || return missing
 
     a = vcat(1.0, fit.xbar[(treated, t)])
@@ -1388,7 +1388,7 @@ end
 # Section 5: Jackknife                                                                    #
 ###########################################################################################
 
-function jackknife_procedure(results::DataFrame, att_st::DataFrame, diff_df::DataFrame, agg::AbstractString,
+function jackknife_procedure(results::DataFrame, att_rt::DataFrame, diff_df::DataFrame, agg::AbstractString,
                              weighting::AbstractString, use_pre_controls::Bool,
                              truejack::Bool, data_copy, ccc, covariates_to_include, treated_regions, treatment_times,
                              time_to_index, match_to_these_dates;
@@ -1417,7 +1417,7 @@ function jackknife_procedure(results::DataFrame, att_st::DataFrame, diff_df::Dat
     # PART ONE: THE DELETE-ONE ESTIMATES, ONE ROW PER DELETED REGION
     # top_jacks holds the aggregate ATT, or for the policy aggregations the pooled ATT;
     # policy_jacks holds each policy's ATT_p; sub_jacks the sub-aggregates
-    cells = att_st_cells(att_st)
+    cells = att_rt_cells(att_rt)
     observed_labels = Dict(zip(treated_regions, treatment_times))
     all_regions = unique(diff_df.region)
     n_regions = length(all_regions)
@@ -1464,22 +1464,22 @@ function jackknife_procedure(results::DataFrame, att_st::DataFrame, diff_df::Dat
     result_keys = [result_key(results, i, agg) for i in 1:nrow(results)]
 
     # PART TWO: JACKKNIFE STANDARD ERRORS AND P-VALUES
-    # Treated regions behind a set of ATT(s,t)'s, and control regions in their cells
+    # Treated regions behind a set of ATT(r,t)'s, and control regions in their cells
     control_rows = diff_df[diff_df.treat .== 0, :]
     function region_counts(in_group)
-        group_cells = Set(zip(att_st.t[in_group], att_st.r1[in_group]))
-        n_group_control = length(unique(control_rows.region[[cell in group_cells for cell in zip(control_rows.t, control_rows.r1)]]))
-        return length(unique(att_st.region[in_group])), n_group_control
+        group_cells = Set(zip(att_rt.t[in_group], att_rt.g1[in_group]))
+        n_group_control = length(unique(control_rows.region[[cell in group_cells for cell in zip(control_rows.t, control_rows.g1)]]))
+        return length(unique(att_rt.region[in_group])), n_group_control
     end
 
-    # Sub-aggregates. A sub-aggregate gets no jackknife SE unless its ATT(s,t)'s involve at
+    # Sub-aggregates. A sub-aggregate gets no jackknife SE unless its ATT(r,t)'s involve at
     # least 2 treated regions and their cells at least 2 control regions, and every deletion
-    # leaves it defined. The single-region sub-aggregates of "region" and "sgt" never do.
+    # leaves it defined. The single-region sub-aggregates of "region" and "rgt" never do.
     suffix = SUB_AGG_SPECS[agg].suffix
     group_cols = group_columns(agg)
-    att_st_keys = [Tuple(att_st[r, col] for col in group_cols) for r in 1:nrow(att_st)]
+    att_rt_keys = [Tuple(att_rt[row, col] for col in group_cols) for row in 1:nrow(att_rt)]
     for i in 1:nrow(results)
-        n_group_treated, n_group_control = region_counts(att_st_keys .== Ref(result_keys[i]))
+        n_group_treated, n_group_control = region_counts(att_rt_keys .== Ref(result_keys[i]))
         if n_group_treated < 2 || n_group_control < 2 || any(ismissing, sub_jacks[:, i])
             results[i, "jknifese_" * suffix] = missing
             results[i, "jknifepval_" * suffix] = missing
@@ -1503,7 +1503,7 @@ function jackknife_procedure(results::DataFrame, att_st::DataFrame, diff_df::Dat
     # control regions (for agg = "policy" it is the sub-aggregate handled above)
     if agg != "policy"
         for (j, p) in enumerate(policy_names)
-            n_policy_treated, n_policy_control = region_counts(att_st.policy .== p)
+            n_policy_treated, n_policy_control = region_counts(att_rt.policy .== p)
             if n_policy_treated >= 2 && n_policy_control >= 2
                 row = findfirst(results.policy .== p)
                 results[row, "jknifese_att_p"], results[row, "jknifepval_att_p"] =
@@ -1539,7 +1539,7 @@ end
 # Number of permutations that randomization inference evaluates at a time
 const RI_BATCH_SIZE = 500
 
-function randomization_inference(results::DataFrame, att_st::DataFrame, long_diffs::DataFrame, agg::AbstractString,
+function randomization_inference(results::DataFrame, att_rt::DataFrame, long_diffs::DataFrame, agg::AbstractString,
                                  weighting::AbstractString, use_pre_controls::Bool,
                                  treated_regions, treatment_times, nperm::Int, ri_kernel_cutoff::Int, seed::Number;
                                  integration::Union{CovariateFit, Nothing} = nothing,
@@ -1555,7 +1555,7 @@ function randomization_inference(results::DataFrame, att_st::DataFrame, long_dif
 
     # PART ONE: THE ALTERNATIVE ASSIGNMENTS OF THE (TREATMENT TIME, POLICY) LABELS
     # All of them if there are at most `nperm`, otherwise `nperm` distinct random ones
-    engine = build_engine(long_diffs, att_st_cells(att_st), unique(long_diffs.region), weighting;
+    engine = build_engine(long_diffs, att_rt_cells(att_rt), unique(long_diffs.region), weighting;
                           integration = integration)
     original_treated = unique(long_diffs[long_diffs.treat .== 1, [:region, :treated_time]])
     policy_names, policy_code = policy_coding(results, agg, policy.labels)
@@ -1576,14 +1576,14 @@ function randomization_inference(results::DataFrame, att_st::DataFrame, long_dif
     # att_ri holds the placebo aggregate ATT, or for the policy aggregations the pooled ATT;
     # att_ri_policy holds each policy's placebo ATT_p. The statistic is the estimate itself (not
     # a t-statistic), and a placebo sub-aggregate is compared with the observed sub-aggregate
-    # that has the same key. "region" and "sgt" have one treated region per sub-aggregate and use
+    # that has the same key. "region" and "rgt" have one treated region per sub-aggregate and use
     # stand-in regions instead (see region_level_ri_estimates).
     att_ri = Vector{Float64}(undef, nperm)
     att_ri_policy = Matrix{Float64}(undef, nperm, length(policy_names))
     att_ri_sub = Matrix{Float64}(undef, nperm, nrow(results))
     observed_cohort = Dict(zip(treated_regions, treatment_times))
     for batch in Iterators.partition(1:nperm, RI_BATCH_SIZE)
-        if agg in ["region", "sgt"]
+        if agg in ["region", "rgt"]
             est = region_level_ri_estimates(engine, results, agg, weighting, use_pre_controls, L[batch, :], observed_cohort, rng)
         else
             est = engine_estimates(engine, results, agg, weighting, use_pre_controls, L[batch, :], P[batch, :];

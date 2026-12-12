@@ -16,7 +16,7 @@ const ENGINE_TREATED = ["s01", "s02", "s03", "s04", "s05"]
 const ENGINE_TIMES = Date.([2004, 2004, 2006, 2006, 2007])
 # Policy A: s01, s02 (2004) and s05 (2007); policy B: s03, s04 (2006)
 const ENGINE_POLICIES = Dict("s01" => "A", "s02" => "A", "s03" => "B", "s04" => "B", "s05" => "A")
-const ENGINE_AGGS = ["cohort", "simple", "region", "sgt", "time", "calendar"]
+const ENGINE_AGGS = ["cohort", "simple", "region", "rgt", "time", "calendar"]
 const ENGINE_POLICY_AGGS = ["policy", "policy_gt", "policy_cohort", "policy_calendar", "policy_time"]
 const ENGINE_POLICY_WEIGHTINGS = ["equal", "treated_obs", "treated_cells", "treated_regions"]
 
@@ -36,26 +36,26 @@ end
 # Policy labels and codes as didint() passes them: the policy aggregations use the policies,
 # every other aggregation the single default policy
 engine_policy_names(agg) = DiDInt.is_policy_agg(agg) ? ["A", "B"] : [DiDInt.DEFAULT_POLICY]
-engine_policy_labels(agg, policies) = DiDInt.is_policy_agg(agg) ? policies : Dict(s => DiDInt.DEFAULT_POLICY for s in keys(policies))
+engine_policy_labels(agg, policies) = DiDInt.is_policy_agg(agg) ? policies : Dict(r => DiDInt.DEFAULT_POLICY for r in keys(policies))
 
 # The regression-based second stage for an assignment (treated region => treatment time and
-# policy): rebuilds the long differences and the ATT(s,t) table, then aggregates. This is the
+# policy): rebuilds the long differences and the ATT(r,t) table, then aggregates. This is the
 # path didint() uses for its point estimates.
 function second_stage(stage, times::Dict, policies::Dict, agg, weighting, upc; policy_weighting = "equal")
     treated = sort(collect(keys(times)))
     labels = engine_policy_labels(agg, policies)
     return quietly() do
-        diff_df, ri_diff_df = DiDInt.construct_diff_df(stage.lambda_df, treated, [times[s] for s in treated], stage.time_to_index,
+        diff_df, ri_diff_df = DiDInt.construct_diff_df(stage.lambda_df, treated, [times[r] for r in treated], stage.time_to_index,
                                                         stage.dates, upc, stage.data)
-        att_st = DiDInt.build_att_st(diff_df, weighting, "hc1", stage.vcov_lambda; integration = stage.integration, policies = labels)
-        results = DiDInt.sub_aggregate_results(att_st, agg, weighting, "hc1"; pooled = DiDInt.is_policy_agg(agg))
+        att_rt = DiDInt.build_att_rt(diff_df, weighting, "hc1", stage.vcov_lambda; integration = stage.integration, policies = labels)
+        results = DiDInt.sub_aggregate_results(att_rt, agg, weighting, "hc1"; pooled = DiDInt.is_policy_agg(agg))
         if DiDInt.is_policy_agg(agg)
-            results = DiDInt.policy_att_results(results, att_st, agg, weighting, "hc1",
+            results = DiDInt.policy_att_results(results, att_rt, agg, weighting, "hc1",
                                                 (labels = labels, pooled = true, weighting = policy_weighting))
         else
             results = DiDInt.aggregate_att(results, agg, weighting, "hc1")
         end
-        (results = results, att_st = att_st, diff_df = diff_df, long_diffs = vcat(diff_df, ri_diff_df))
+        (results = results, att_rt = att_rt, diff_df = diff_df, long_diffs = vcat(diff_df, ri_diff_df))
     end
 end
 
@@ -88,7 +88,7 @@ const ENGINE_OBSERVED_TIMES = Dict(zip(ENGINE_TREATED, ENGINE_TIMES))
             for (agg, policy_weighting) in cases
                 observed = second_stage(stage, ENGINE_OBSERVED_TIMES, ENGINE_POLICIES, agg, weighting, upc;
                                         policy_weighting = policy_weighting)
-                engine = DiDInt.build_engine(observed.long_diffs, DiDInt.att_st_cells(observed.att_st), unique(observed.long_diffs.region),
+                engine = DiDInt.build_engine(observed.long_diffs, DiDInt.att_rt_cells(observed.att_rt), unique(observed.long_diffs.region),
                                              weighting; integration = stage.integration)
                 est = engine_at(engine, observed.results, ENGINE_OBSERVED_TIMES, ENGINE_POLICIES, agg, weighting, upc;
                                 policy_weighting = policy_weighting)
@@ -103,18 +103,18 @@ const ENGINE_OBSERVED_TIMES = Dict(zip(ENGINE_TREATED, ENGINE_TIMES))
     end
 end
 
-@testset "The engine matches a rebuilt ATT(s,t) table and the loop reference on random draws" begin
+@testset "The engine matches a rebuilt ATT(r,t) table and the loop reference on random draws" begin
     # For 20 random assignments, the engine built from the
     # observed assignment gives (a) what the regression-based second stage gives when the
-    # ATT(s,t) table is rebuilt for the drawn assignment, and (b) what the per-draw loops it
+    # ATT(r,t) table is rebuilt for the drawn assignment, and (b) what the per-draw loops it
     # replaced give
     names = ["A", "B"]
     code = Dict("A" => 1, "B" => 2)
     for (ccc, covariates) in [("int", false), ("int", true)]
         stage = engine_first_stage(ccc, covariates)
         for upc in [false, true], weighting in ["both", "att", "diff", "none"]
-            observed = second_stage(stage, ENGINE_OBSERVED_TIMES, ENGINE_POLICIES, "sgt", weighting, upc)
-            cells = DiDInt.att_st_cells(observed.att_st)
+            observed = second_stage(stage, ENGINE_OBSERVED_TIMES, ENGINE_POLICIES, "rgt", weighting, upc)
+            cells = DiDInt.att_rt_cells(observed.att_rt)
             regions = unique(observed.long_diffs.region)
             engine = DiDInt.build_engine(observed.long_diffs, cells, regions, weighting; integration = stage.integration)
             lookup = DiDInt.long_difference_lookup(observed.long_diffs)
@@ -124,13 +124,13 @@ end
 
             for b in 1:20
                 drawn = findall(!=(DiDInt.NEVER_TREATED), L[b, :])
-                times = Dict(regions[s] => Date(Dates.UTD(L[b, s])) for s in drawn)
-                policies = Dict(regions[s] => names[P[b, s]] for s in drawn)
+                times = Dict(regions[r] => Date(Dates.UTD(L[b, r])) for r in drawn)
+                policies = Dict(regions[r] => names[P[b, r]] for r in drawn)
                 for agg in vcat(ENGINE_AGGS, ENGINE_POLICY_AGGS)
                     policy_weighting = agg == "policy_cohort" ? "treated_regions" : (agg == "policy_time" ? "treated_cells" : "treated_obs")
                     suffix = DiDInt.SUB_AGG_SPECS[agg].suffix
 
-                    # (a) the regression path on the ATT(s,t) table rebuilt for this assignment
+                    # (a) the regression path on the ATT(r,t) table rebuilt for this assignment
                     rebuilt = second_stage(stage, times, policies, agg, weighting, upc; policy_weighting = policy_weighting)
                     est = engine_at(engine, rebuilt.results, times, policies, agg, weighting, upc; policy_weighting = policy_weighting)
                     @test all(close_enough.(vec(est.sub), Float64.(rebuilt.results[!, suffix])))
@@ -140,7 +140,7 @@ end
                     end
 
                     # (b) the per-draw loop
-                    loop = att_st_point_estimates(cells, lookup, times, regions, weighting, upc; integration = stage.integration,
+                    loop = att_rt_point_estimates(cells, lookup, times, regions, weighting, upc; integration = stage.integration,
                                                   policies = engine_policy_labels(agg, policies))
                     sub = point_sub_aggregates(loop, agg, weighting)
                     @test all(close_enough(est.sub[1, i], sub[DiDInt.result_key(rebuilt.results, i, agg)].att) for i in 1:nrow(rebuilt.results))
@@ -249,10 +249,10 @@ end
 @testset "Region-level RI: the engine's statistics match the loop with the same stand-ins" begin
     # On the design without covariates
     stage = engine_first_stage("int", false)
-    for upc in [false, true], weighting in ["both", "none"], agg in ["region", "sgt"]
+    for upc in [false, true], weighting in ["both", "none"], agg in ["region", "rgt"]
         observed = second_stage(stage, ENGINE_OBSERVED_TIMES, ENGINE_POLICIES, agg, weighting, upc)
         results = observed.results
-        cells = DiDInt.att_st_cells(observed.att_st)
+        cells = DiDInt.att_rt_cells(observed.att_rt)
         regions = unique(observed.long_diffs.region)
         engine = DiDInt.build_engine(observed.long_diffs, cells, regions, weighting)
         lookup = DiDInt.long_difference_lookup(observed.long_diffs)
@@ -261,7 +261,7 @@ end
 
         # Stand-ins: one region per draw and treated region, among the regions the draw gives its cohort
         treated = unique(results.region)
-        cohorts = [DiDInt.period_code(ENGINE_OBSERVED_TIMES[s]) for s in treated]
+        cohorts = [DiDInt.period_code(ENGINE_OBSERVED_TIMES[r]) for r in treated]
         picks = DiDInt.draw_stand_ins(L, trues(size(L)), cohorts, Xoshiro(5))
         @test all(L[b, picks[b, j]] == cohorts[j] for b in 1:30, j in eachindex(treated))
         @test length(unique(picks[:, 1])) > 1
@@ -270,9 +270,9 @@ end
         result_keys = [DiDInt.result_key(results, i, agg) for i in 1:nrow(results)]
         for b in 1:30
             drawn = findall(!=(DiDInt.NEVER_TREATED), L[b, :])
-            times = Dict(regions[s] => Date(Dates.UTD(L[b, s])) for s in drawn)
-            loop = att_st_point_estimates(cells, lookup, times, regions, weighting, upc)
-            stand_ins = Dict{String, Union{String, Nothing}}(s => regions[picks[b, j]] for (j, s) in enumerate(treated))
+            times = Dict(regions[r] => Date(Dates.UTD(L[b, r])) for r in drawn)
+            loop = att_rt_point_estimates(cells, lookup, times, regions, weighting, upc)
+            stand_ins = Dict{String, Union{String, Nothing}}(r => regions[picks[b, j]] for (j, r) in enumerate(treated))
             stats, aggregate = region_level_ri_draw(loop, result_keys, ENGINE_OBSERVED_TIMES, agg, weighting; picks = stand_ins)
             @test all(close_enough.(est.sub[b, :], stats))
             @test close_enough(est.top[b], aggregate)
@@ -284,27 +284,27 @@ end
     end
 end
 
-@testset "Region-level RI (sgt) uses one stand-in region per treated region in every period" begin
-    # s01's sgt statistics in a draw are the ATT(s,t)'s of a single region that the draw treats
+@testset "Region-level RI (rgt) uses one stand-in region per treated region in every period" begin
+    # s01's rgt statistics in a draw are the ATT(r,t)'s of a single region that the draw treats
     # in 2004, in all of s01's periods (never a mix of the two regions treated in 2004)
     stage = engine_first_stage("int", false)
-    observed = second_stage(stage, ENGINE_OBSERVED_TIMES, ENGINE_POLICIES, "sgt", "both", false)
+    observed = second_stage(stage, ENGINE_OBSERVED_TIMES, ENGINE_POLICIES, "rgt", "both", false)
     results = observed.results
     regions = unique(observed.long_diffs.region)
-    engine = DiDInt.build_engine(observed.long_diffs, DiDInt.att_st_cells(observed.att_st), regions, "both")
+    engine = DiDInt.build_engine(observed.long_diffs, DiDInt.att_rt_cells(observed.att_rt), regions, "both")
     L_observed, P_observed = DiDInt.assignment_row(regions, ENGINE_OBSERVED_TIMES, ENGINE_POLICIES, Dict("A" => 1, "B" => 1))
     L, P, _ = DiDInt.ri_assignment_draws(L_observed, P_observed, 50, Xoshiro(3))
-    est = DiDInt.region_level_ri_estimates(engine, results, "sgt", "both", false, L, ENGINE_OBSERVED_TIMES, Xoshiro(11))
-    own = DiDInt.engine_estimates(engine, results, "sgt", "both", false, L, P)
+    est = DiDInt.region_level_ri_estimates(engine, results, "rgt", "both", false, L, ENGINE_OBSERVED_TIMES, Xoshiro(11))
+    own = DiDInt.engine_estimates(engine, results, "rgt", "both", false, L, P)
     s01_rows = findall(results.region .== "s01")
     g = DiDInt.period_code(Date(2004))
     for b in 1:50
-        # each region the draw treats in 2004, with its own ATT(s,t)'s in s01's periods
-        candidates = [regions[s] for s in findall(==(g), L[b, :])]
+        # each region the draw treats in 2004, with its own ATT(r,t)'s in s01's periods
+        candidates = [regions[r] for r in findall(==(g), L[b, :])]
         candidate_stats = map(candidates) do c
             relabelled = copy(results)
             relabelled.region[s01_rows] .= c
-            DiDInt.engine_estimates(engine, relabelled, "sgt", "both", false, L[b:b, :], P[b:b, :]).sub[1, s01_rows]
+            DiDInt.engine_estimates(engine, relabelled, "rgt", "both", false, L[b:b, :], P[b:b, :]).sub[1, s01_rows]
         end
         @test any(stats -> all(close_enough.(est.sub[b, s01_rows], stats)), candidate_stats)
     end
@@ -320,7 +320,7 @@ end
         for agg in vcat(ENGINE_AGGS, ENGINE_POLICY_AGGS)
             observed = second_stage(stage, ENGINE_OBSERVED_TIMES, ENGINE_POLICIES, agg, weighting, upc; policy_weighting = "treated_obs")
             results = observed.results
-            cells = DiDInt.att_st_cells(observed.att_st)
+            cells = DiDInt.att_rt_cells(observed.att_rt)
             regions = unique(observed.diff_df.region)
             n_regions = length(regions)
             engine = DiDInt.build_engine(observed.diff_df, cells, regions, weighting; integration = stage.integration)
@@ -334,7 +334,7 @@ end
             lookup = DiDInt.long_difference_lookup(observed.diff_df)
             for (h, without) in enumerate(regions)
                 times = filter(label -> label.first != without, ENGINE_OBSERVED_TIMES)
-                loop = att_st_point_estimates(cells, lookup, times, filter(!=(without), regions), weighting, upc;
+                loop = att_rt_point_estimates(cells, lookup, times, filter(!=(without), regions), weighting, upc;
                                               integration = stage.integration, policies = labels)
                 sub = point_sub_aggregates(loop, agg, weighting)
                 for i in 1:nrow(results)
@@ -356,7 +356,7 @@ end
 @testset "didint(): exact and sampled RI, kernel smoothing and nperm" begin
     run(data, cohorts; kwargs...) = quietly() do
         treated = sort(collect(keys(cohorts)))
-        didint_table("y", "region", "year", data; treated_regions = treated, treatment_times = [cohorts[s] for s in treated],
+        didint_table("y", "region", "year", data; treated_regions = treated, treatment_times = [cohorts[r] for r in treated],
                       seed = 1234, kwargs...)
     end
 
@@ -428,7 +428,7 @@ end
     # and 419 alternatives, all enumerated. Every level has an RI p-value, on the grid 1/420.
     staggered = Dict("s1" => 2004, "s2" => 2004, "s3" => 2005, "s4" => 2005)
     data = small_panel(cohorts = staggered, n_regions = 8, effect = 1.0, noise = 0.6)
-    for agg in ["cohort", "simple", "region", "sgt", "time", "calendar", "policy_cohort"]
+    for agg in ["cohort", "simple", "region", "rgt", "time", "calendar", "policy_cohort"]
         results = run(data, staggered; agg = agg, nperm = 999)
         @test results.nperm[1] == 419
         suffix = DiDInt.SUB_AGG_SPECS[agg].suffix
@@ -441,9 +441,9 @@ end
     # The same seed gives the same results; didint() leaves the global random number stream alone
     Random.seed!(42); before = rand()
     Random.seed!(42)
-    first_run = run(data, staggered; agg = "sgt", nperm = 149)
+    first_run = run(data, staggered; agg = "rgt", nperm = 149)
     @test rand() == before
-    @test isequal(first_run, run(data, staggered; agg = "sgt", nperm = 149))
+    @test isequal(first_run, run(data, staggered; agg = "rgt", nperm = 149))
     @test !("ri_procedure" in names(first_run))
 end
 
@@ -470,11 +470,11 @@ end
     # the same 620 draws in a single engine call
     @test DiDInt.RI_BATCH_SIZE < 620
     stage = engine_first_stage("int", false)
-    default_policies = Dict(s => DiDInt.DEFAULT_POLICY for s in ENGINE_TREATED)
+    default_policies = Dict(r => DiDInt.DEFAULT_POLICY for r in ENGINE_TREATED)
     for agg in ["cohort", "simple"]
         observed = second_stage(stage, ENGINE_OBSERVED_TIMES, ENGINE_POLICIES, agg, "both", false)
         regions = unique(observed.long_diffs.region)
-        engine = DiDInt.build_engine(observed.long_diffs, DiDInt.att_st_cells(observed.att_st), regions, "both")
+        engine = DiDInt.build_engine(observed.long_diffs, DiDInt.att_rt_cells(observed.att_rt), regions, "both")
         L_observed, P_observed = DiDInt.assignment_row(regions, ENGINE_OBSERVED_TIMES, default_policies, Dict(DiDInt.DEFAULT_POLICY => 1))
         L, P, _ = DiDInt.ri_assignment_draws(L_observed, P_observed, 620, Xoshiro(77))
         est = DiDInt.engine_estimates(engine, observed.results, agg, "both", false, L, P)
@@ -495,12 +495,12 @@ end
     # re-estimates the first stage: its estimates are those from the data without the region
     cohorts = Dict(zip(ENGINE_TREATED, [2004, 2004, 2006, 2006, 2007]))
     run(data, treated; kwargs...) = quietly() do
-        didint_table("y", "region", "year", data; treated_regions = treated, treatment_times = [cohorts[s] for s in treated],
+        didint_table("y", "region", "year", data; treated_regions = treated, treatment_times = [cohorts[r] for r in treated],
                      covariates = ["x1", "x2"], ccc = "hom", agg = "cohort", nperm = 2, seed = 1234, kwargs...)
     end
     full = run(ENGINE_PANEL, ENGINE_TREATED; truejack = true)
     regions = unique(ENGINE_PANEL.region)
-    deleted = [run(filter(r -> r.region != s, ENGINE_PANEL), filter(!=(s), ENGINE_TREATED)).agg_att[1] for s in regions]
+    deleted = [run(filter(row -> row.region != r, ENGINE_PANEL), filter(!=(r), ENGINE_TREATED)).agg_att[1] for r in regions]
     n = length(regions)
     # CV3J: centered at the mean of the delete-one estimates
     @test full.jknifese_agg_att[1] ≈ sqrt((n - 1) / n * sum((deleted .- mean(deleted)) .^ 2)) rtol = 1e-10
