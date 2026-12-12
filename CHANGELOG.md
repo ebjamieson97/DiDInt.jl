@@ -79,7 +79,7 @@ results change. Staggered adoption results do not.
   pre-treatment period and one post-treatment period, the only case in which the
   regression has no residual degrees of freedom.
 - Output: the result has an empty `sub` table (unless a policy aggregation is used) and
-  an empty `att_st` table; `specs.adoption` is `"common"` or `"staggered"`, and under
+  an empty `att_rt` table; `specs.adoption` is `"common"` or `"staggered"`, and under
   common adoption `specs.agg` is `"none"` or `"policy"`. The wide table passed to the
   Stata and R wrappers has one row with `agg_att` and its inference columns, `nperm`,
   `period`, `start_date` and `end_date` (with a policy aggregation, the columns of
