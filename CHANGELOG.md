@@ -19,8 +19,6 @@ not kept as aliases. No estimate, standard error or p-value changes.
   are now `treated_region` and `treated_region_covars`; `specs.treated_states` is now
   `specs.treated_regions`.
 - Labels, legends, printed summaries, warnings and error messages say "region".
-- Unchanged: the index s and the names built on it, such as ATT(s,t), `att_st`, `att_s`,
-  `att_sgt` and `agg = "sgt"`.
 - The Stata and R wrappers must pass `region` and `treated_regions`, and read the renamed
   columns.
 
@@ -28,8 +26,7 @@ not kept as aliases. No estimate, standard error or p-value changes.
 
 With regions in place of states, the index of a region is now r instead of s, in the notation
 and in the names built on it. The old names are removed, not kept as aliases. No estimate,
-standard error or p-value changes. This replaces the last-but-one item of the section above,
-which listed these names as unchanged.
+standard error or p-value changes.
 
 - Option value: `agg = "sgt"` is now `agg = "rgt"`. The value `"sgt"` is an error.
 - Result: the `att_st` table of the result object is now `att_rt`.
