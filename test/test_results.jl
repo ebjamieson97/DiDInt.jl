@@ -76,6 +76,7 @@ end
         table = result_didint(agg = "cohort", wrapper = wrapper)
         @test table isa DataFrame
         @test names(table) == names(result.table)
+        @test all(==("staggered"), table.adoption)
         @test same_column(table.att_cohort, result.table.att_cohort) && same_column(table.ri_pval_agg_att, result.table.ri_pval_agg_att)
     end
     # Dates are passed to R as strings

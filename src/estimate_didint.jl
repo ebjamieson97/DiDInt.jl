@@ -274,6 +274,7 @@ The wide table has one row per sub-aggregate ATT:
 - `nperm`: the number of permutations used in the randomization inference (first row).
 - `weights`: the weight of each sub-aggregate in the aggregate ATT (for the policy aggregations, in its policy's ATT). It is empty
   (`missing`; `nothing` in the table passed to the wrappers) when the sub-aggregates are weighted equally, under `weighting = "none"` or `"diff"`.
+- `adoption`: `"common"` if every treated region has the same treatment time, otherwise `"staggered"` (as `specs.adoption`).
 - `period`, `start_date` and `end_date`: the period length and the date range of the data used.
 
 A jackknife needs at least two treated and two control regions, overall and for each estimate, and the sub-aggregates of
@@ -281,8 +282,8 @@ A jackknife needs at least two treated and two control regions, overall and for 
 computed are `missing`.
 
 Under common adoption `specs.adoption` is `"common"` (otherwise `"staggered"`), `att_rt` is empty, and `sub` is empty unless
-a policy aggregation is used. The wide table then has a single row with `agg_att`, its inference columns, `nperm`, `period`,
-`start_date` and `end_date`; with a policy aggregation it has the columns of `agg = "policy"`, one row per policy.
+a policy aggregation is used. The wide table then has a single row with `agg_att`, its inference columns, `nperm`, `adoption`,
+`period`, `start_date` and `end_date`; with a policy aggregation it has the columns of `agg = "policy"`, one row per policy.
 
 # Citations
 - Karim & Webb (2025). "Good Controls Gone Bad: Difference-in-Differences with Covariates". https://arxiv.org/abs/2412.14447
@@ -546,9 +547,10 @@ function didint(outcome::Union{AbstractString, Symbol},
     end
 
     #--------------------------------------------------------------------------------------
-    # Step 7: Add the period length and the date range to the results
+    # Step 7: Add the adoption type, the period length and the date range to the results
     #--------------------------------------------------------------------------------------
 
+    results.adoption .= common_adoption ? "common" : "staggered"
     if isnothing(date_format) || date_format == "yyyy"
         date_format = assume_date_format(period)
     end

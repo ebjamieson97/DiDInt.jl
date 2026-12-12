@@ -84,6 +84,9 @@ results change. Staggered adoption results do not.
   Stata and R wrappers has one row with `agg_att` and its inference columns, `nperm`,
   `period`, `start_date` and `end_date` (with a policy aggregation, the columns of
   `agg = "policy"`).
+- The wide table (`DataFrame(result)`, and the table passed to the Stata and R wrappers)
+  has a new column, `adoption`, on every row: `"common"` or `"staggered"`, as
+  `specs.adoption`. It sits before `period`.
 - `didint_plot()` does not prepare the `"conditional2"` and `"integrated2"` data under
   common adoption (an error if they are asked for by name), as changes since the period
   before treatment are no longer what `didint()` compares.

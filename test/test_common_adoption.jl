@@ -203,7 +203,8 @@ end
 @testset "The agg argument is ignored except for the policy aggregations" begin
     reference = DataFrame(common_didint(covariates = COMMON_COVARIATES, agg = "cohort"))
     @test names(reference) == ["agg_att", "se_agg_att", "pval_agg_att", "jknifese_agg_att", "jknifepval_agg_att", "ri_pval_agg_att",
-                               "nperm", "period", "start_date", "end_date"]
+                               "nperm", "adoption", "period", "start_date", "end_date"]
+    @test reference.adoption == ["common"]
     @test nrow(reference) == 1
     for agg in COMMON_AGGS
         @test isequal(DataFrame(common_didint(covariates = COMMON_COVARIATES, agg = agg)), reference)
