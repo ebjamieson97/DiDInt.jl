@@ -257,7 +257,7 @@ When every region is observed in every period and the cells are weighted equally
 \hat{\beta} = \frac{1}{|\mathcal{T}|\,K} \sum_{s \in \mathcal{T}} \sum_{t \geq g} \left[ \left(\hat{\lambda}_{s,t} - \frac{1}{P} \sum_{q < g} \hat{\lambda}_{s,q}\right) - \frac{1}{|\mathcal{C}|} \sum_{c \in \mathcal{C}} \left(\hat{\lambda}_{c,t} - \frac{1}{P} \sum_{q < g} \hat{\lambda}_{c,q}\right) \right]
 ```
 
-The term in square brackets is the $\widehat{\mathrm{ATT}}(s,t)$ of Step 3 with the mean of all the pre-treatment periods in place of the period before treatment, and $\hat{\beta}$ is the mean of those terms over the treated regions and the post-treatment periods. With a single pre-treatment period, $\hat{\beta}$ is the mean of the $\widehat{\mathrm{ATT}}(s,t)$ values of the staggered procedure.
+The term in square brackets is the $\widehat{\mathrm{ATT}}(s,t)$ of Step 3 with the mean of all the pre-treatment periods in place of the period before treatment, and $\hat{\beta}$ is the mean of those terms over the treated regions and the post-treatment periods. With a single pre-treatment period, $\hat{\beta}$ is the mean of the $\widehat{\mathrm{ATT}}(s,t)$ values of the staggered procedure for a given treatment time.
 
 ### Integration Under Common Adoption
 
@@ -286,7 +286,14 @@ With the pre-treatment periods pooled as in the closed form above, the integrate
 \widehat{\mathrm{ATT}}(s,t) = \left[ \hat{\mu}_{s,t}\!\left(\overline{X}_{s,t}\right) - \frac{1}{P} \sum_{q < g} \hat{\mu}_{s,q}\!\left(\overline{X}_{s,t}\right) \right] - \frac{1}{|\mathcal{C}|} \sum_{c \in \mathcal{C}} \left[ \hat{\mu}_{c,t}\!\left(\overline{X}_{s,t}\right) - \frac{1}{P} \sum_{q < g} \hat{\mu}_{c,q}\!\left(\overline{X}_{s,t}\right) \right]
 ```
 
-A regression takes one outcome per cell, but these comparisons evaluate the same cell at several covariate values: a control cell is compared with every treated region, and a pre-treatment cell with every post-treatment period. Because $\hat{\mu}_{j,t}(x)$ is linear in $x$, the mean of a cell's predictions at several values of $x$ is its prediction at the mean of those values. Each cell can therefore be evaluated once, at the mean of the covariate means it is compared at. Three means of the treated regions' post-treatment covariate means are needed: that of a treated region over its post-treatment periods, that of a post-treatment period over the treated regions, and the mean of them all,
+The second-stage regression needs a single outcome for each cell, but the comparisons above use the same cell several times, each time at the covariate means of a different treated region and period. A control cell, for example, serves as the comparison for every treated region, and is evaluated at the covariate means of each of them in turn. The regression averages these comparisons, and the predicted outcome $\hat{\mu}_{j,t}(x)$ is linear in $x$, so the average of a cell's predictions is its prediction at the average covariate values. Nothing is lost, then, by evaluating each cell once, at the average of the covariate means it would have been evaluated at. Which average that is depends on what the cell is compared with:
+
+- A treated region's post-treatment cell is only ever evaluated at its own covariate means.
+- A treated region's pre-treatment cell is the base for each of that region's post-treatment periods, so it is evaluated at the region's covariate means averaged over its post-treatment periods.
+- A control region's post-treatment cell is compared with every treated region in that period, so it is evaluated at the covariate means of that period averaged over the treated regions.
+- A control region's pre-treatment cell is the base for every treated region in every post-treatment period, so it is evaluated at the average over all of them.
+
+These three averages are
 
 ```math
 \overline{X}_{s}^{\,post} = \frac{1}{K} \sum_{t \geq g} \overline{X}_{s,t}, \qquad
@@ -320,13 +327,7 @@ When every region is observed in every period and the cells are weighted equally
 
 Every comparison is thus made at the covariate means of the treated regions after treatment, as in the integrated long differences of the DID-INT paper (equations 46 and 47). A regression of the plain $\hat{\lambda}_{j,t}$ values would instead compare every cell at $x = 0$.
 
-The other `ccc` options do not need the covariate term, for the reason given in the [Integrated Long Differences](@ref) section. Under two one-way DID-INT the coefficients of a cell are $\hat{\gamma}_{j,t} = \hat{\gamma}_{j} + \hat{\gamma}_{t}$, so evaluating every cell at any one set of covariate values $x^{*}$ gives
-
-```math
-\hat{\lambda}_{j,t} + \hat{\gamma}_{j,t}'\,x^{*} = \hat{\lambda}_{j,t} + \underbrace{\hat{\gamma}_{j}'\,x^{*}}_{\text{a region effect}} + \underbrace{\hat{\gamma}_{t}'\,x^{*}}_{\text{a period effect}}
-```
-
-The two added terms are absorbed by $\alpha_j$ and $\theta_t$, so $\hat{\beta}$ is the same for every $x^{*}$, whatever the weights, and equals the $\hat{\beta}$ of the plain $\hat{\lambda}_{j,t}$ values ($x^{*} = 0$). Homogeneous, region-varying and time-varying DID-INT are special cases, in which the coefficients have neither part or only one of them. Under two-way DID-INT the coefficients of each cell are unrestricted and nothing is absorbed.
+The other `ccc` options do not need the covariate term, for the reason given in the [Integrated Long Differences](@ref) section. In the regression it is absorbed by the region and period effects: evaluated at any common covariate values, the part of the covariate term that is specific to a region is the same in every period of that region, and the part that is specific to a period is the same for every region. The covariate term therefore leaves $\hat{\beta}$ unchanged, whatever the weights, and the regression uses the $\hat{\lambda}_{j,t}$ values themselves.
 
 ### Weighting, Aggregation and Policies Under Common Adoption
 
