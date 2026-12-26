@@ -100,8 +100,8 @@ results change. Staggered adoption results do not.
   covariates) in a cell with a single observation or with an outcome that does not vary.
   Rounding error in the residuals of such a cell could be taken for a variance, and the
   reported standard error then left out the variance of that cell.
-- The randomization inference p-value of an estimate that is zero up to rounding error is now
-  1. Estimates under alternative assignments that were exactly zero could be counted as
+- The randomization inference p-value of an estimate that is zero up to rounding error is
+  now one. Estimates under alternative assignments that were exactly zero could be counted as
   smaller than the actual estimate. The tolerance for ties is now relative to the largest of
   the estimates. No other p-value changes, except where two estimates differ by less than
   about 1.5e-8 times the largest one.
