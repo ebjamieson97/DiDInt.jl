@@ -323,3 +323,13 @@ end
     @test !ismissing(pooled.jknifese_att_p[1]) && ismissing(pooled.jknifese_att_p[2])
     @test !ismissing(pooled.jknifese_att_pool[1])
 end
+
+@testset "a date range with a single period of the length asked for is a clear error" begin
+    panel = DataFrame(region = repeat(["A", "B", "C"], inner = 12), year = repeat(2001:2004, 9), y = sin.(1:36))
+    for command in (didint, didint_plot)
+        @test_throws "only one period between 2002-01-01 and 2002-01-01" command("y", "region", "year", panel;
+            treated_regions = "A", treatment_times = 2003, start_date = 2002, end_date = 2002, freq = "year")
+        @test_throws "at least two different dates" command("y", "region", "year", panel[panel.year .== 2002, :];
+            treated_regions = "A", treatment_times = 2003, freq = "year")
+    end
+end

@@ -330,6 +330,11 @@ function estimate_additive_slopes(demeaned, demeaned_covs; null_space = true)
     # (SuiteSparseQR, which is what `\` uses for a rectangular sparse matrix). For a rank
     # deficient design it returns a basic solution: the coefficients of the columns that it
     # finds linearly dependent on others are set to zero. It is not the minimum-norm solution.
+    # Which columns those are depends on the order in which the solver takes the columns, and
+    # it picks that order for speed. This only matters when the design has more dependent
+    # columns than the split between regions and periods explains. The solution is then
+    # converted to the one that takes the columns from left to right (see
+    # take_columns_in_order), so that the estimates do not depend on the solver's choice.
     # Returns
     #   gamma_regions, gamma_times  the slopes, as matrices with one column per region and period
     #   region_idx, time_idx        the column of each region and period
@@ -361,6 +366,7 @@ function estimate_additive_slopes(demeaned, demeaned_covs; null_space = true)
     if nnz(Z) == 0
         gamma = zeros(n_columns)
         rank_found = 0
+        components = count_panel_components(demeaned.region_71X9yTx, demeaned.time_71X9yTx)
         directions = null_space ? Matrix{Float64}(I, n_columns, n_columns) : zeros(n_columns, 0)
     else
         # The columns are scaled to unit length before the decomposition, and a column counts
@@ -378,14 +384,21 @@ function estimate_additive_slopes(demeaned, demeaned_covs; null_space = true)
         Zqr = qr(Z * Diagonal(column_scale); tol = COLLINEARITY_RTOL)
         gamma = column_scale .* (Zqr \ Float64.(demeaned.outcome_demeaned_71X9yTx))
         rank_found = rank(Zqr)
-        directions = null_space ? column_scale .* sparse_qr_null_space(Zqr, n_columns) : zeros(n_columns, 0)
+        # The split between regions and periods costs one rank per covariate and per connected
+        # component of the graph that links each region to the periods it is observed in (one
+        # component, unless the panel falls apart into groups of regions observed in disjoint
+        # sets of periods). Without `null_space` the components are only needed, and counted,
+        # if the rank is not the one of a connected panel.
+        full_rank = rank_found == ncovs * (length(regions) + length(times) - 1)
+        components = null_space || !full_rank ? count_panel_components(demeaned.region_71X9yTx, demeaned.time_71X9yTx) : 1
+        deficient = rank_found < ncovs * (length(regions) + length(times) - components)
+        directions = null_space || deficient ? sparse_qr_null_space(Zqr, n_columns) : zeros(n_columns, 0)
+        if deficient
+            gamma, directions = take_columns_in_order(gamma ./ column_scale, directions)
+            gamma = column_scale .* gamma
+        end
+        directions = column_scale .* directions
     end
-
-    # The split between regions and periods costs one rank per covariate and per connected
-    # component of the graph that links each region to the periods it is observed in (one
-    # component, unless the panel falls apart into groups of regions observed in disjoint sets
-    # of periods)
-    components = null_space ? count_panel_components(demeaned.region_71X9yTx, demeaned.time_71X9yTx) : 1
     expected_rank = ncovs * (length(regions) + length(times) - components)
 
     return (gamma_regions = reshape(gamma[1:length(regions)*ncovs], ncovs, length(regions)),
@@ -415,6 +428,41 @@ function sparse_qr_null_space(Zqr, n_columns)
         basis[column, j] = 1.0
     end
     return basis
+end
+
+function take_columns_in_order(gamma, null_space)
+
+    # A least-squares solution `gamma` and a basis of the null space of its design (whose
+    # columns have unit length), converted to the solution and the basis that go with taking the
+    # columns of the design from left to right: a column is dependent when it is a combination
+    # of the columns before it, dependent columns have a coefficient of zero, and there is one
+    # basis vector per dependent column, with a one in that position and zeros in the positions
+    # of the other dependent columns.
+    # A column is dependent if and only if some null-space vector has its last nonzero entry
+    # there. The rows of an orthonormal basis N are therefore visited from the last to the
+    # first. When the vectors that are left have a nonzero entry in the row, a Householder
+    # reflection concentrates it in one of them, which is the vector of that dependent column.
+    n_vectors = size(null_space, 2)
+    N = Matrix(qr(null_space).Q)[:, 1:n_vectors]
+    dependent = zeros(Int, n_vectors)
+    left = n_vectors
+    for column in size(N, 1):-1:1
+        left == 0 && break
+        reflector = N[column, 1:left]
+        entry = norm(reflector)
+        entry > COLLINEARITY_RTOL || continue
+        reflector[left] += reflector[left] < 0 ? -entry : entry
+        reflector ./= norm(reflector)
+        N[:, 1:left] .-= 2 .* (N[:, 1:left] * reflector) .* reflector'
+        N[column, 1:left-1] .= 0
+        dependent[left] = column
+        left -= 1
+    end
+    basis = N / UpperTriangular(N[dependent, :])
+    basis[dependent, :] = Matrix{Float64}(I, n_vectors, n_vectors)
+    solution = gamma .- basis * gamma[dependent]
+    solution[dependent] .= 0
+    return solution, basis
 end
 
 function additive_lambda_shifts!(fit::CovariateFit, additive, cell_means, covariates_to_include)

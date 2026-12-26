@@ -231,6 +231,12 @@ end
     # Ordinary p-value for these placebos and T = 0.44 is (1 + 1) / 14
     placebos = [-0.21, 0.05, 0.33, -0.12, 0.47, -0.38, 0.09, 0.26, -0.02, 0.15, -0.29, 0.41, -0.07]
     @test DiDInt.ri_pvalue(placebos, 0.44) ≈ 2 / 14
+    # An observed estimate that is zero up to rounding: every placebo is at least as large
+    zeros_included = [0.0, 0.0, 0.25, -0.5, 1e-17, 0.75]
+    @test all(DiDInt.ri_pvalue(zeros_included, T) == 1 for T in (0.0, -8.3e-17, 2.2e-16))
+    @test DiDInt.ri_pvalue(zeros(4), 0.0) == 1
+    # ... while small estimates that are not zero are still compared as they are, at any scale
+    @test all(DiDInt.ri_pvalue(scale .* zeros_included, scale * 1e-4) == (1 + 3) / 7 for scale in (1e-9, 1, 1e9))
 end
 
 # A two-category string covariate becomes one 0/1 dummy, the same as the numeric version

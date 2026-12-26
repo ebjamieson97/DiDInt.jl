@@ -96,10 +96,16 @@ function perform_date_matching(data_copy, all_times, freq, freq_multiplier, star
     #   - treated after the last date: it is untreated throughout and serves as a control.
 
     # Do date matching procedure
+    if length(all_times) < 2
+        error("The data need at least two different dates.")
+    end
     if !isnothing(freq)
         max_dist = Dates.value(maximum(diff(all_times)))
         period = parse_freq(string(freq_multiplier)*" "*freq)
         match_to_these_dates = collect(start_date:period:end_date)
+        if length(match_to_these_dates) < 2
+            error("With a period length of $period there is only one period between $start_date and $end_date.")
+        end
         max_dist_grid = Dates.value(maximum(diff(match_to_these_dates)))
         if max_dist > max_dist_grid
             period_str = string(period)

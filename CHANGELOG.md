@@ -93,6 +93,27 @@ results change. Staggered adoption results do not.
 - The documentation has a new section, "Estimation Under Common Adoption", on the
   "Under the Hood" page.
 
+### Bug fixes
+
+- Edge case standard errors (`edgecase = true`) are now `missing`, as documented, whenever the
+  estimated variance of one of the four first-stage estimates is zero, for example (without
+  covariates) in a cell with a single observation or with an outcome that does not vary.
+  Rounding error in the residuals of such a cell could be taken for a variance, and the
+  reported standard error then left out the variance of that cell.
+- The randomization inference p-value of an estimate that is zero up to rounding error is now
+  1. Estimates under alternative assignments that were exactly zero could be counted as
+  smaller than the actual estimate. The tolerance for ties is now relative to the largest of
+  the estimates. No other p-value changes, except where two estimates differ by less than
+  about 1.5e-8 times the largest one.
+- Under `ccc = "add"`, when the data do not determine the covariate-adjusted means (the case
+  in which `didint()` warns that the ATT estimates are affected), the estimates no longer
+  depend on the order in which the sparse solver happens to take the columns of the
+  first-stage regression. The columns are taken from left to right: regions first, then
+  periods, with the covariates in the order in which they are entered. The estimates change in
+  this case only; the warning is the same.
+- A `freq` that leaves a single period between the start and end dates, and data with a single
+  date, now give a clear error message in `didint()` and `didint_plot()`.
+
 ## 0.11.0
 
 ### Weighting options

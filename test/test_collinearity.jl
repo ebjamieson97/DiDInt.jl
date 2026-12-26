@@ -483,6 +483,41 @@ end
     @test size(N) == (4, 2) && rank(N) == 2
     @test maximum(abs, Z * N) < 1e-12
 
+    # Whatever order the sparse solver takes the columns in, a rank deficient design gives the
+    # solution of taking them from left to right (regions first, then periods), with and
+    # without the null space
+    function left_to_right(panel, covariates)
+        data = DataFrame(region_71X9yTx = String.(panel.region), time_71X9yTx = string.(Date.(panel.year)),
+                         outcome_71X9yTx = Float64.(panel.y))
+        for cov in covariates; data[!, cov] = Float64.(panel[!, cov]); end
+        demeaned = DiDInt.with_demeaned_columns(data, covariates)
+        regions, times = sort(unique(data.region_71X9yTx)), sort(unique(data.time_71X9yTx))
+        X = Matrix{Float64}(demeaned[:, DiDInt.demeaned_name.(covariates)])
+        Z = hcat([X .* (data.region_71X9yTx .== r) for r in regions]..., [X .* (data.time_71X9yTx .== t) for t in times]...)
+        Z_unit = Z ./ [norm(column) > 0 ? norm(column) : 1.0 for column in eachcol(Z)]'
+        kept = Int[]
+        for j in axes(Z, 2)
+            left = isempty(kept) ? Z_unit[:, j] : Z_unit[:, j] - Z_unit[:, kept] * (Z_unit[:, kept] \ Z_unit[:, j])
+            norm(left) > 1e-7 && push!(kept, j)
+        end
+        expected = zeros(size(Z, 2))
+        expected[kept] = Z[:, kept] \ demeaned.outcome_demeaned_71X9yTx
+        for null_space in (true, false)
+            additive = DiDInt.estimate_additive_slopes(demeaned, DiDInt.demeaned_name.(covariates); null_space = null_space)
+            @test additive.rank == length(kept) < additive.expected_rank
+            @test [vec(additive.gamma_regions); vec(additive.gamma_times)] ≈ expected atol = 1e-8
+        end
+        N = DiDInt.estimate_additive_slopes(demeaned, DiDInt.demeaned_name.(covariates)).null_space
+        @test maximum(abs, Z * N) < 1e-8 && size(N, 2) == size(Z, 2) - length(kept)
+    end
+    left_to_right(with_z(INTEGRATION_PANEL.year), ["x1", "z"])
+    left_to_right(with_z(2 .* INTEGRATION_PANEL.x1 .+ sin.(INTEGRATION_PANEL.year)), ["x1", "z", "x2"])
+    left_to_right(with_z(ifelse.(INTEGRATION_PANEL.region .== "s07", 5.0, noise)), ["z", "x1"])
+    small = INTEGRATION_PANEL[[i for g in groupby(INTEGRATION_PANEL, [:region, :year]) for i in parentindices(g)[1][1:2]], :]
+    small = small[(small.region .<= "s05") .& (small.year .<= 2004), :]
+    small.z, small.w = [2 * sin(12.9898 * i) for i in 1:nrow(small)], [cos(4.1 * i) for i in 1:nrow(small)]
+    left_to_right(small, ["x1", "z", "w"])
+
     # The expected rank allows for a panel that falls apart into groups of regions observed in
     # disjoint sets of periods: one rank less per covariate and group
     @test DiDInt.count_panel_components(["A", "A", "B", "B"], ["1", "2", "1", "2"]) == 1

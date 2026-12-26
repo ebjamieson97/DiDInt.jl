@@ -1625,7 +1625,8 @@ function randomization_inference(results::DataFrame, att_rt::DataFrame, long_dif
     return results
 end
 
-# Relative tolerance for ties between a placebo estimate and the observed estimate
+# Tolerance for ties between a placebo estimate and the observed estimate, relative to the
+# largest of them in absolute value
 const RI_TIE_RTOL = sqrt(eps(Float64))
 
 function ri_pvalue(att_ri::AbstractVector, observed::Real)
@@ -1636,13 +1637,14 @@ function ri_pvalue(att_ri::AbstractVector, observed::Real)
     # its controls unchanged (common with use_pre_controls = true) reproduces the observed
     # estimate exactly in exact arithmetic, but the two are computed along different paths
     # and can differ by rounding (~1e-16), which also varies with compiler flags such as
-    # --check-bounds. Treating |T*| within a relative RI_TIE_RTOL of |T| as a tie keeps
-    # the count deterministic. Returns missing if there is no finite placebo estimate or if
+    # --check-bounds. Treating |T*| as a tie when it is within RI_TIE_RTOL times the largest
+    # estimate (observed or placebo) of |T| keeps the count deterministic, also when T is zero
+    # up to rounding: every |T*| is then a hit, and p = 1. Returns missing if there is no finite placebo estimate or if
     # the observed estimate is not finite.
     finite_att_ri = filter(isfinite, att_ri)
     n_placebo = length(finite_att_ri)
     (n_placebo == 0 || !isfinite(observed)) && return missing
-    threshold = abs(observed) * (1 - RI_TIE_RTOL)
+    threshold = abs(observed) - RI_TIE_RTOL * max(abs(observed), maximum(abs, finite_att_ri))
     n_hits = count(x -> abs(x) >= threshold, finite_att_ri)
     return (1 + n_hits) / (n_placebo + 1)
 end
