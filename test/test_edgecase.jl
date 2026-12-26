@@ -48,3 +48,32 @@
         end
     end
 end
+
+# Two regions and two periods, with n observations in the treated region's first cell
+function edgecase_panel(n; constant = false)
+    panel = DataFrame(region = String[], year = Int[], x = Float64[], y = Float64[])
+    for (r, t, n_cell) in (("A", 2001, n), ("A", 2002, 4), ("B", 2001, 5), ("B", 2002, 6)), i in 1:n_cell
+        x = sin(3i + t)
+        y = constant && r == "A" && t == 2001 ? 0.7 : 1 + 0.1 * sin(7i + t + 3 * (r == "A"))
+        push!(panel, (r, t, x, y))
+    end
+    return panel
+end
+
+# A cell in which the outcome does not vary has an estimated variance of zero, and the SE cannot be
+# computed. Rounding error in its residuals must not count as a variance, whatever the scale of the outcome.
+@testset "the edge-case SE is missing when a cell has one observation or a constant outcome" begin
+    edge_se(panel; kwargs...) = didint("y", "region", "year", panel; treated_regions = "A", treatment_times = 2002,
+                                       edgecase = true, nperm = 1, kwargs...).agg.se[1]
+    for ccc in ["hom", "region", "time", "int"], scale in [1.0, 0.1, 12345.678, 1e6 / 3]
+        for panel in [edgecase_panel(1), edgecase_panel(3; constant = true)]
+            panel.y .*= scale
+            @test ismissing(edge_se(panel; ccc = ccc))
+        end
+        enough = edgecase_panel(3)
+        enough.y .*= scale
+        @test isapprox(edge_se(enough; ccc = ccc), scale * edge_se(edgecase_panel(3); ccc = ccc); rtol = 1e-8)
+    end
+    # With a covariate that varies in the cell the cell's residuals are not zero, and the SE is reported
+    @test edge_se(edgecase_panel(3; constant = true); ccc = "hom", covariates = "x") > 0
+end

@@ -641,7 +641,7 @@ Under HC1, each block regression's HCCME is scaled by $n_b / (n_b - k_b)$, where
 Because the block regressions only include the covariates that the block keeps, their design matrices have full column rank, and rank deficiency is not a reason for a `missing` edge case standard error. An edge case standard error is `missing` in the following cases only:
 
 - one of the block regressions involved has no residual degrees of freedom (it has as many parameters as observations);
-- the estimated variance of one of the four $\hat{\lambda}_{r,t}$ values is exactly zero (for example a binary outcome that takes a single value in one of the cells);
+- the estimated variance of one of the four $\hat{\lambda}_{r,t}$ values is exactly zero (for example a cell with a single observation, or a binary outcome that takes a single value in one of the cells);
 - under HC2, HC3, and HC4, a block regression includes a cell with a single observation (that observation has a leverage of one).
 
 ### Edge Case Standard Errors for Two-Way DID-INT with Covariates
