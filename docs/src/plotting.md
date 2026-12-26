@@ -303,7 +303,7 @@ nothing # hide
 
 ### Changes since the pre-treatment period
 
-`plot_type = "integrated2"` draws the a similar comparison, but with every change measured from the
+`plot_type = "integrated2"` draws a similar comparison, but with every change measured from the
 pre-treatment period of the treated region (as opposed to just measuring the change from the prior period), as `didint()` measures it. Both lines are zero
 in that period.
 

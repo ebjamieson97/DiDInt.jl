@@ -92,7 +92,7 @@ A more robust discussion of the common causal covariates assumption can be found
 
 ## Integrated Long Differences
 
-The covariate term in the long differences of Step 2 of the [Five Step Estimation Procedure](@ref), $\left(\hat{\gamma}_{\cdot,t} - \hat{\gamma}_{\cdot,r}\right)'\,\overline{X}_{r,t}$, depends on the DID-INT variation:
+The covariate term in the long differences of Step 2 of the [Five Step Estimation Procedure](@ref), $\left(\hat{\gamma}_{\cdot,t} - \hat{\gamma}_{\cdot,g-1}\right)'\,\overline{X}_{r,t}$, depends on the DID-INT variation:
 
 - Homogeneous and region-varying DID-INT: the covariate coefficients do not change over time, so the term is zero in every long difference.
 - Time-varying and two one-way DID-INT: the term is not zero, but it is the same for the treated region and for each of its controls (they share the time-specific coefficients, and both are evaluated at $\overline{X}_{r,t}$), so it cancels in $\widehat{\mathrm{ATT}}(r,t)$.

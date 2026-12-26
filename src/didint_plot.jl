@@ -88,17 +88,19 @@ in `treatment_times`, and so on.
     Name of the column which indicates time of first treatment for each region.
 - `treatment_times::Union{T, Vector{T}} where T <: Union{AbstractString, Number, Date, Nothing} = nothing`
     A vector (or single entry) denoting the associated treatment times of the 'treated_regions'.
+    Required unless `gvar` is given, also when `treated_regions` is left out: the conditional parallel trends plots
+    mark the first treated periods.
 - `treated_regions::Union{T, Vector{T}} where T <: Union{AbstractString, Number, Nothing} = nothing`
     A vector of strings or numbers (or a single one) noting the treated region(s), matching the type of the column named by `region`.
-    Every kind of plot data except `"conditional"` needs the treated regions. For `"conditional"` they are optional;
-    with them, the plot tells the treated regions from the control regions.
+    Every kind of plot data except `"conditional"` needs the treated regions. For `"conditional"` they are optional
+    (`treatment_times` is not); with them, the plot tells the treated regions from the control regions.
 
 ## Plot Data
 - `plot_type::Union{AbstractString, Vector{<:AbstractString}} = "all"`
     The kinds of plot data to prepare: `"all"`, or any combination of `"event"`, `"conditional"`, `"conditional2"`,
     `"integrated"` and `"integrated2"`. With `"all"`, the kinds that the other arguments do not allow are left out:
-    without the treated regions only `"conditional"` is prepared (with a warning), and under common adoption
-    `"conditional2"` and `"integrated2"` are not. Asking by name for a kind that cannot be prepared is an error.
+    with `treatment_times` but no treated regions only `"conditional"` is prepared (with a warning), and under common
+    adoption `"conditional2"` and `"integrated2"` are not. Asking by name for a kind that cannot be prepared is an error.
 - `ccc::Union{AbstractString, Vector{<:AbstractString}} = "all"`
     Specify which versions of DID-INT should be used.
     Options are either `"all"`, or any combination of: `"none"`, `"hom"`, `"time"`, `"region"`, "`add`", and `"int"`.
