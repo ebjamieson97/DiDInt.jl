@@ -27,3 +27,8 @@ test/data/didintpy_reference.py
 
 # The Changelog page of the docs: copied from CHANGELOG.md by docs/make.jl
 docs/src/changelog.md
+
+# Native translations of the package (Python, R and Stata), kept outside this repository
+/didint-python/
+/didint-r/
+/didint-stata/
