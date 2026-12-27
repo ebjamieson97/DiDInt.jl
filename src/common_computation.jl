@@ -392,9 +392,9 @@ function estimate_additive_slopes(demeaned, demeaned_covs; null_space = true)
         full_rank = rank_found == ncovs * (length(regions) + length(times) - 1)
         components = null_space || !full_rank ? count_panel_components(demeaned.region_71X9yTx, demeaned.time_71X9yTx) : 1
         deficient = rank_found < ncovs * (length(regions) + length(times) - components)
-        directions = null_space || deficient ? sparse_qr_null_space(Zqr, n_columns) : zeros(n_columns, 0)
+        directions = null_space && !deficient ? sparse_qr_null_space(Zqr, n_columns) : zeros(n_columns, 0)
         if deficient
-            gamma, directions = take_columns_in_order(gamma ./ column_scale, directions)
+            gamma, directions, rank_found = take_columns_in_order(Zqr, Float64.(demeaned.outcome_demeaned_71X9yTx), n_columns)
             gamma = column_scale .* gamma
         end
         directions = column_scale .* directions
@@ -430,39 +430,29 @@ function sparse_qr_null_space(Zqr, n_columns)
     return basis
 end
 
-function take_columns_in_order(gamma, null_space)
+function take_columns_in_order(Zqr, y, n_columns)
 
-    # A least-squares solution `gamma` and a basis of the null space of its design (whose
-    # columns have unit length), converted to the solution and the basis that go with taking the
-    # columns of the design from left to right: a column is dependent when it is a combination
-    # of the columns before it, dependent columns have a coefficient of zero, and there is one
-    # basis vector per dependent column, with a one in that position and zeros in the positions
-    # of the other dependent columns.
-    # A column is dependent if and only if some null-space vector has its last nonzero entry
-    # there. The rows of an orthonormal basis N are therefore visited from the last to the
-    # first. When the vectors that are left have a nonzero entry in the row, a Householder
-    # reflection concentrates it in one of them, which is the vector of that dependent column.
-    n_vectors = size(null_space, 2)
-    N = Matrix(qr(null_space).Q)[:, 1:n_vectors]
-    dependent = zeros(Int, n_vectors)
-    left = n_vectors
-    for column in size(N, 1):-1:1
-        left == 0 && break
-        reflector = N[column, 1:left]
-        entry = norm(reflector)
-        entry > COLLINEARITY_RTOL || continue
-        reflector[left] += reflector[left] < 0 ? -entry : entry
-        reflector ./= norm(reflector)
-        N[:, 1:left] .-= 2 .* (N[:, 1:left] * reflector) .* reflector'
-        N[column, 1:left-1] .= 0
-        dependent[left] = column
-        left -= 1
-    end
-    basis = N / UpperTriangular(N[dependent, :])
-    basis[dependent, :] = Matrix{Float64}(I, n_vectors, n_vectors)
-    solution = gamma .- basis * gamma[dependent]
-    solution[dependent] .= 0
-    return solution, basis
+    # The least-squares solution that goes with taking the columns of the design Z (which have
+    # unit length) from left to right: a column is dependent when it is, up to
+    # COLLINEARITY_RTOL, a combination of the independent columns before it (see
+    # prune_covariate_columns), and dependent columns have a coefficient of zero.
+    # With Z[prow, pcol] = Q R, the columns of R have the same inner products as those of Z, and
+    # Q'y replaces y, so the small matrix R takes the place of Z.
+    # Returns the solution, a basis of the null space with one vector per dependent column (a one
+    # in that column and minus its coefficients on the independent columns before it), and the
+    # number of independent columns.
+    k = rank(Zqr)
+    R = zeros(k, n_columns)
+    R[:, Zqr.pcol] = Matrix(Zqr.R[1:k, :])
+    independent, _ = prune_covariate_columns(R)
+    dependent = setdiff(1:n_columns, independent)
+    R_independent = qr(R[:, independent])
+    solution = zeros(n_columns)
+    solution[independent] = R_independent \ (Zqr.Q' * y[Zqr.prow])[1:k]
+    basis = zeros(n_columns, length(dependent))
+    basis[dependent, :] = Matrix{Float64}(I, length(dependent), length(dependent))
+    basis[independent, :] = -(R_independent \ R[:, dependent]) .* (independent .< dependent')
+    return solution, basis, length(independent)
 end
 
 function additive_lambda_shifts!(fit::CovariateFit, additive, cell_means, covariates_to_include)

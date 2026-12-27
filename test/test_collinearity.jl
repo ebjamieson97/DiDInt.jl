@@ -486,7 +486,7 @@ end
     # Whatever order the sparse solver takes the columns in, a rank deficient design gives the
     # solution of taking them from left to right (regions first, then periods), with and
     # without the null space
-    function left_to_right(panel, covariates)
+    function left_to_right(panel, covariates; atol = 1e-8)
         data = DataFrame(region_71X9yTx = String.(panel.region), time_71X9yTx = string.(Date.(panel.year)),
                          outcome_71X9yTx = Float64.(panel.y))
         for cov in covariates; data[!, cov] = Float64.(panel[!, cov]); end
@@ -505,7 +505,7 @@ end
         for null_space in (true, false)
             additive = DiDInt.estimate_additive_slopes(demeaned, DiDInt.demeaned_name.(covariates); null_space = null_space)
             @test additive.rank == length(kept) < additive.expected_rank
-            @test [vec(additive.gamma_regions); vec(additive.gamma_times)] ≈ expected atol = 1e-8
+            @test [vec(additive.gamma_regions); vec(additive.gamma_times)] ≈ expected atol = atol
         end
         N = DiDInt.estimate_additive_slopes(demeaned, DiDInt.demeaned_name.(covariates)).null_space
         @test maximum(abs, Z * N) < 1e-8 && size(N, 2) == size(Z, 2) - length(kept)
@@ -517,6 +517,12 @@ end
     small = small[(small.region .<= "s05") .& (small.year .<= 2004), :]
     small.z, small.w = [2 * sin(12.9898 * i) for i in 1:nrow(small)], [cos(4.1 * i) for i in 1:nrow(small)]
     left_to_right(small, ["x1", "z", "w"])
+    # ... also when two covariates are nearly collinear and there are few observations: the slopes
+    # are then large, but the conversion must not make them any larger
+    few = INTEGRATION_PANEL[[i for g in groupby(INTEGRATION_PANEL, [:region, :year]) for i in parentindices(g)[1][1:2]], :]
+    few = few[few.year .<= 2003, :]
+    few.z, few.w = [2 * sin(12.9898 * i) for i in 1:nrow(few)], few.x1 .+ [1e-4 * cos(4.1 * i) for i in 1:nrow(few)]
+    left_to_right(few, ["w", "x1", "x2", "z"]; atol = 1e-2)
 
     # The expected rank allows for a panel that falls apart into groups of regions observed in
     # disjoint sets of periods: one rank less per covariate and group
