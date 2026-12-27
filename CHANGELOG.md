@@ -103,6 +103,9 @@ results change. Staggered adoption results do not.
   `specs.always_treated` is removed.
 - The categories of a categorical covariate are now sorted. The default reference category is
   the first in sorted order, and the estimates no longer depend on the order of the rows.
+- The jackknife standard error of a policy's ATT is now `missing`, as documented, under every
+  policy option if removing one region leaves that ATT undefined. Before, only `agg = "policy"`
+  under staggered adoption did so.
 - Edge case standard errors (`edgecase = true`) are now `missing`, as documented, whenever the
   estimated variance of one of the four first-stage estimates is zero, for example (without
   covariates) in a cell with a single observation or with an outcome that does not vary.

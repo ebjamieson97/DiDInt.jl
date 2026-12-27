@@ -481,8 +481,8 @@ function common_adoption_jackknife(results::DataFrame, cells::CommonAdoptionCell
     # truejack = true, `refit(h)` returns the cells from a first stage re-estimated without
     # region h (the regions in their order, without h).
     # As under staggered adoption, a jackknife needs at least 2 treated and 2 control regions,
-    # a policy's ATT at least 2 treated regions of that policy, and an estimate that a deletion
-    # leaves undefined does not count among the delete-one estimates.
+    # and a policy's ATT at least 2 treated regions of that policy and an estimate for every
+    # deletion. The aggregate and pooled ATTs use the deletions that leave them defined.
     n_treated, n_control = count(>(0), policy_code), count(==(0), policy_code)
     if n_control < 2 || n_treated < 2
         @warn "Need at least 2 treated regions and 2 control regions to do jackknife procedure."
@@ -508,8 +508,8 @@ function common_adoption_jackknife(results::DataFrame, cells::CommonAdoptionCell
         return results
     end
     for p in 1:n_policies
-        (count(==(p), policy_code) >= 2 && !ismissing(results.att_p[p])) || continue
-        results.jknifese_att_p[p], results.jknifepval_att_p[p] = jackknife_se_pval(filter(isfinite, policy_jacks[:, p]), results.att_p[p])
+        (count(==(p), policy_code) >= 2 && !ismissing(results.att_p[p]) && all(isfinite, policy_jacks[:, p])) || continue
+        results.jknifese_att_p[p], results.jknifepval_att_p[p] = jackknife_se_pval(policy_jacks[:, p], results.att_p[p])
     end
     if policy.pooled
         results.jknifese_att_pool[1], results.jknifepval_att_pool[1] = jackknife_se_pval(filter(isfinite, top_jacks), results.att_pool[1])

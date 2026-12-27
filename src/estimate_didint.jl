@@ -1503,12 +1503,13 @@ function jackknife_procedure(results::DataFrame, att_rt::DataFrame, diff_df::Dat
         return results
     end
 
-    # Each policy's ATT_p, if the policy has at least 2 treated regions and its cells at least 2
-    # control regions (for agg = "policy" it is the sub-aggregate handled above)
+    # Each policy's ATT_p, if the policy has at least 2 treated regions, its cells at least 2
+    # control regions, and every deletion leaves it defined (for agg = "policy" it is the
+    # sub-aggregate handled above)
     if agg != "policy"
         for (j, p) in enumerate(policy_names)
             n_policy_treated, n_policy_control = region_counts(att_rt.policy .== p)
-            if n_policy_treated >= 2 && n_policy_control >= 2
+            if n_policy_treated >= 2 && n_policy_control >= 2 && !any(ismissing, policy_jacks[:, j])
                 row = findfirst(results.policy .== p)
                 results[row, "jknifese_att_p"], results[row, "jknifepval_att_p"] =
                     jackknife_se_pval(collect(skipmissing(policy_jacks[:, j])), results[row, "att_p"])

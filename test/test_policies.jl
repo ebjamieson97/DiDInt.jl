@@ -200,3 +200,27 @@ end
     @test ismissing(results.jknifese_att_p[findfirst(results.policy .== "B")])
     @test !ismissing(results.jknifese_att_pool[1])
 end
+
+# Data in which removing one region leaves the ATT of policy B undefined
+# Staggered: in 2003, the period before s01 is treated, only s01 and s05 are observed, so s05 (policy
+# B as well, treated in 2007) is the only control of s01, and the only other treated region of B
+const GAPS_STAGGERED = filter(r -> r.region != "s02" && (r.year != 2003 || r.region in ["s01", "s05"]), POLICY_PANEL)
+# Common adoption: s01 and s02 (B) are observed in 2001 and 2008, which only s06 and s07 together connect
+const GAPS_YEARS = Dict("s01" => [2001, 2008], "s02" => [2001, 2008], "s06" => [2001, 2006], "s07" => [2006, 2008],
+                        "s03" => [2002, 2007], "s04" => [2002, 2007], "s08" => [2002, 2007], "s09" => [2002, 2007], "s10" => [2002, 2007])
+const GAPS_COMMON = filter(r -> r.year in get(GAPS_YEARS, r.region, Int[]), POLICY_PANEL)
+
+@testset "No jackknife SE for a policy whose ATT needs a certain region" begin
+    for truejack in [false, true], agg in POLICY_AGGS
+        common_arguments = (agg = agg, treated_policies = ["B", "A", "A", "B"], combine_policies = true, truejack = truejack, ccc = "hom")
+        staggered = policy_didint(; data = GAPS_STAGGERED, treated_regions = ["s01", "s03", "s04", "s05"], treatment_times = [2004, 2006, 2006, 2007],
+                                  use_pre_controls = true, common_arguments...)
+        common = policy_didint(; data = GAPS_COMMON, treated_regions = ["s01", "s03", "s04", "s02"], treatment_times = 2005, freq = "year", common_arguments...)
+        for results in (staggered, common)
+            first_row(p) = findfirst(results.policy .== p)
+            @test isfinite(results.att_p[first_row("B")])
+            @test ismissing(results.jknifese_att_p[first_row("B")]) && ismissing(results.jknifepval_att_p[first_row("B")])
+            @test results.jknifese_att_p[first_row("A")] > 0 && results.jknifese_att_pool[1] > 0
+        end
+    end
+end
