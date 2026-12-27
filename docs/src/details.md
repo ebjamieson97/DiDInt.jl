@@ -337,7 +337,7 @@ Aggregation: there are no $\widehat{\mathrm{ATT}}(r,t)$ values and no subaggrega
 
 Policies: with a policy aggregation, $\widehat{\mathrm{ATT}}_p$ is the $\hat{\beta}$ of the regression on the treated regions of policy $p$ and the control regions, the regions treated under other policies being left out (under `ccc = "int"`, the means of covariate means are then those of the treated regions of policy $p$). With `combine_policies = true` the pooled ATT is $\sum_p \omega_p\, \widehat{\mathrm{ATT}}_p$ with the weights of the [Policies](@ref) section, where `"treated_cells"` counts the post-treatment cells of the policy's treated regions.
 
-Cells without data are left out of the regression, and the means of covariate means run over the cells that exist. The ATT can be estimated as long as there are treated and control regions that are observed both before and from the treatment time.
+Cells without data are left out of the regression, and the means of covariate means run over the cells that exist (for a post-treatment period in which no treated region is observed, over all post-treatment cells of the treated regions). The ATT can be estimated as long as there are treated and control regions that are observed both before and from the treatment time.
 
 ### Inference Under Common Adoption
 
@@ -388,7 +388,9 @@ Once the period grid is established, each observation in the data is matched to 
 A treated region is part of the analysis as a treated region only if its treatment time falls within the data used, that is, after the first date and no later than the last date (after any restriction through `start_date` and `end_date`). Otherwise, with a warning:
 
 - A region treated at or before the first date is treated throughout the data. It has no pre-treatment period, so no ATT can be computed for it, and it is not a valid control either. Its observations are dropped.
-- A region treated after the last date is untreated throughout the data, and is used as a control like a never-treated region.
+- A region treated after the last date is untreated throughout the data, and is used as a control like a never-treated region (whatever the value of `notyet`).
+
+Under staggered adoption, a treated region for which no ATT can be computed (for example because it is not observed in the period before its treatment) and that is not a control for another cohort is left out of the analysis entirely, with a warning. Listed treated regions that are not in the data are ignored, also with a warning.
 
 Each treated region can only have one treatment time: listing a region twice, or a `gvar` column that takes more than one value within a region, is an error.
 
@@ -532,7 +534,7 @@ This applies to the unsmoothed p-value. With [Kernel-Smoothed P-Values](@ref), a
 
 ### When Randomization Inference Is Not Performed
 
-It should also be noted that the randomization inference procedure will not run unless it is possible to calculate the long differences for each $(g,t)$ used in the computation of the actual ATT values for *every* region with at least one long difference, treated or not: under an alternative assignment any region can take the place of a treated region. If a region is not observed in one of the periods involved (which may occur in datasets with missing values or inconsistent time period coverage across regions), the randomization inference p-values are returned as `missing`, with a warning. This safeguard is to ensure that the randomization procedure only runs if it is possible to make a proper comparison between the actual $ATT$ values and the $ATT_{RI}$ values.
+It should also be noted that the randomization inference procedure will not run unless it is possible to calculate the long differences for each $(g,t)$ used in the computation of the actual ATT values for *every* region with at least one long difference, treated or not: under an alternative assignment any region can take the place of a treated region. If a region is not observed in one of the periods involved (which may occur in datasets with missing values or inconsistent time period coverage across regions), or if a treated region that is used as a not-yet-treated control is not observed in the period before its own treatment, the randomization inference p-values are returned as `missing`, with a warning. This safeguard is to ensure that the randomization procedure only runs if it is possible to make a proper comparison between the actual $ATT$ values and the $ATT_{RI}$ values.
 
 ## Estimating Lambda
 
@@ -642,7 +644,7 @@ Because the block regressions only include the covariates that the block keeps, 
 
 - one of the block regressions involved has no residual degrees of freedom (it has as many parameters as observations);
 - the estimated variance of one of the four $\hat{\lambda}_{r,t}$ values is exactly zero (for example, without covariates, a cell with a single observation, or a binary outcome that takes a single value in one of the cells);
-- under HC2, HC3, and HC4, a block regression includes a cell with a single observation (that observation has a leverage of one).
+- under HC2, HC3, and HC4, a block regression includes an observation with a leverage of one (such as the only observation in a cell).
 
 ### Edge Case Standard Errors for Two-Way DID-INT with Covariates
 

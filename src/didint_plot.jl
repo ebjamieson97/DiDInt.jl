@@ -262,6 +262,7 @@ function didint_plot(
     needs_treated_regions = plot_types != ["conditional"]
     treated_regions, treatment_times = gvar_or_treatment_times(gvar, treatment_times, treated_regions, data, region;
                                                               event = needs_treated_regions, check = "didint_plot")
+    treated_regions = match_region_type(treated_regions, data, region)
     has_treated_regions = !isnothing(treated_regions)
 
     start_date = start_end_date_checks(start_date, "start_date", date_format)
@@ -290,20 +291,27 @@ function didint_plot(
     # Drop rows with missing values
     data_copy = check_missing_vals(data_copy, region, time, covariates)
 
-    # Check that the treated regions exist
-    if has_treated_regions
-        treated_regions, treatment_times = validate_treated_regions(treated_regions, treatment_times, data_copy)
-    end
-
     # Convert dates to Date objects and keep the data between start_date and end_date
     data_copy, treatment_times, start_date, end_date, all_times, freq = validate_and_convert_dates(data_copy, time, treatment_times, date_format,
                                                                                                    freq, start_date, end_date)
+
+    # Leave out the treated regions that are not in the data, before their treatment times can
+    # affect the periods
+    if has_treated_regions
+        treated_regions, treatment_times = validate_treated_regions(treated_regions, treatment_times, data_copy)
+    end
 
     # Build the period grid and match every date and treatment time to a period on it
     data_copy, treatment_times, treated_regions, period_dates, time_to_index, period = perform_date_matching(data_copy, all_times, freq, freq_multiplier, start_date,
                                                                                                              end_date, treatment_times, treated_regions)
     if needs_treated_regions && isempty(treated_regions)
         error("None of the treated regions has a treatment time within the data used (after its first date and no later than its last date).")
+    end
+
+    # Leave out the treated regions that enter no estimate, as didint() does
+    if has_treated_regions && length(unique(treatment_times)) > 1
+        data_copy, treated_regions, treatment_times = drop_unused_treated_regions(data_copy, treated_regions, treatment_times,
+                                                                                  period_dates, time_to_index, notyet)
     end
 
     # Under common adoption (every treated region first treated in the same period) didint()
@@ -411,7 +419,8 @@ function didint_plot(
              treatment_periods = treatment_periods,
              period_labels = String[date_label(date) for date in period_dates],
              notyet = notyet, weights = weights, ci = Float64(ci), hc = hc,
-             period = string(period), start_date = date_label(start_date), end_date = date_label(end_date))
+             period = string(period), start_date = date_label(minimum(data_copy.date_71X9yTx)),
+             end_date = date_label(maximum(data_copy.date_71X9yTx)))
     return DiDIntPlot(conditional, conditional2, integrated, integrated2, event, event_lambdas, specs)
 end
 

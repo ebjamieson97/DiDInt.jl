@@ -518,6 +518,10 @@ end
 # covariates before it explain. 1e-7 is also the tolerance of R's lm().
 const COLLINEARITY_RTOL = 1e-7
 
+# Relative tolerance for a cell that an edge-case regression fits exactly (first_stage_edgecase):
+# residuals below this share of the largest term of the fit are rounding error
+const EXACT_FIT_RTOL = 1e-11
+
 # Name of the column that holds a covariate demeaned within cells (the suffix keeps it from
 # clashing with a column of the user's data)
 demeaned_name(covariate) = covariate * "_demeaned_71X9yTx"
@@ -810,14 +814,14 @@ function first_stage_edgecase(data_working, ccc, covariates_to_include, lambda_d
         estimable = (size(Z, 1) > size(Z, 2)) && (rank(Z) == size(Z, 2))
         if estimable
             resid = y .- Z * β
-            # A cell in which neither the outcome nor the covariates vary (such as a cell with
-            # one observation) is fitted exactly by its dummy, and so is every cell if the outcome
-            # varies within none of them. Such residuals are set to exactly zero: rounding
-            # leaves about 1e-16, which edge_case_se would take for a variance.
-            in_cells = [findall(!iszero, view(D_block, :, j)) for j in 1:n_cells]
-            constant = [allequal(view(y, in_cell)) for in_cell in in_cells]
-            for (j, in_cell) in enumerate(in_cells)
-                if all(constant) || (constant[j] && all(allequal(view(Z, in_cell, l)) for l in n_cells+1:size(Z, 2)))
+            # A cell that the regression fits exactly (such as one with a single observation, or
+            # one where a covariate explains the outcome completely) has residuals of zero.
+            # Rounding leaves about 1e-16 of the size of the terms of the fit, which edge_case_se
+            # would take for a variance, so such residuals are set to exactly zero.
+            term_size = max(maximum(abs, y), maximum(abs, Z .* β'))
+            for j in 1:n_cells
+                in_cell = findall(!iszero, view(D_block, :, j))
+                if maximum(abs, view(resid, in_cell)) <= EXACT_FIT_RTOL * term_size
                     resid[in_cell] .= 0
                 end
             end

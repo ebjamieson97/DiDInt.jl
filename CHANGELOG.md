@@ -108,7 +108,8 @@ results change. Staggered adoption results do not.
   under staggered adoption did so.
 - Edge case standard errors (`edgecase = true`) are now `missing`, as documented, whenever the
   estimated variance of one of the four first-stage estimates is zero, for example (without
-  covariates) in a cell with a single observation or with an outcome that does not vary.
+  covariates) in a cell with a single observation or with an outcome that does not vary, or
+  where a covariate fits the outcome of a cell exactly.
   Rounding error in the residuals of such a cell could be taken for a variance, and the
   reported standard error then left out the variance of that cell.
 - The randomization inference p-value of an estimate that is zero up to rounding error is
@@ -122,6 +123,28 @@ results change. Staggered adoption results do not.
   first-stage regression. The columns are taken from left to right: regions first, then
   periods, with the covariates in the order in which they are entered. The estimates change in
   this case only; the warning is the same.
+- Without `freq`, the period length is now taken from the dates between `start_date` and
+  `end_date` only. Dates outside that range could make the periods too long.
+- Listed treated regions that are not in the data no longer affect how the dates are matched
+  to periods.
+- Regions treated after the last date in the data are now used as controls also when there
+  are no never-treated regions, and when `end_date` is later than the data. Both were errors.
+  Likewise, a region treated before the first date in the data is dropped, with a warning,
+  when `start_date` is earlier than the data.
+- Under staggered adoption, a treated region for which no ATT can be computed (for example
+  because it is not observed in the period before its treatment) and that is not a control
+  for another cohort is now left out of the analysis, with a warning. The randomization
+  inference used to treat it as an untreated region.
+- Infinite values in the outcome, the covariates, the time column or the `gvar` column are
+  now treated as missing, with a warning. They made the estimates `NaN`.
+- Fractional years (such as 2003.75) are now an error. They used to be rounded.
+- A name in `ref` that is not a categorical covariate is now an error. It used to be ignored.
+- A dummy variable of a categorical covariate can no longer overwrite another covariate of
+  the same name.
+- The `start_date` and `end_date` of the results are now the first and last dates of the data
+  used, instead of the dates of periods.
+- Numeric treated regions are now found in the region column whatever their number types
+  (1 and 1.0), and a few error messages are clearer.
 - A `freq` that leaves a single period between the start and end dates, and data with a single
   date, now give a clear error message in `didint()` and `didint_plot()`.
 

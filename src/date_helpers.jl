@@ -94,6 +94,8 @@ function perform_date_matching(data_copy, all_times, freq, freq_multiplier, star
     #     pre-treatment period and is not a valid control either. Its observations are removed
     #     from the data.
     #   - treated after the last date: it is untreated throughout and serves as a control.
+    # The first and last dates are those of the observations, also when `start_date` and
+    # `end_date` leave a wider range. The dates themselves stay in the column date_71X9yTx.
 
     # Do date matching procedure
     if length(all_times) < 2
@@ -117,16 +119,17 @@ function perform_date_matching(data_copy, all_times, freq, freq_multiplier, star
     end 
     
     # Treatment times outside the sample
-    already_treated = treatment_times .<= start_date
-    treated_later = treatment_times .> end_date
+    first_date, last_date = first(all_times), last(all_times)
+    already_treated = treatment_times .<= first_date
+    treated_later = treatment_times .> last_date
     if !isnothing(treated_regions)
         if any(already_treated)
             regions = join(treated_regions[already_treated], ", ")
-            @warn "The following regions are treated at or before the first date of the data used ($start_date), so they have no pre-treatment period and cannot serve as controls. Their observations are dropped: $regions"
+            @warn "The following regions are treated at or before the first date of the data used ($first_date), so they have no pre-treatment period and cannot serve as controls. Their observations are dropped: $regions"
             data_copy = data_copy[.!in.(data_copy.region_71X9yTx, Ref(treated_regions[already_treated])), :]
         end
         if any(treated_later)
-            @warn "The following regions are treated after the last date of the data used ($end_date), so they are untreated throughout and are used as controls: $(join(treated_regions[treated_later], ", "))"
+            @warn "The following regions are treated after the last date of the data used ($last_date), so they are untreated throughout and are used as controls: $(join(treated_regions[treated_later], ", "))"
         end
     end
     in_sample = .!already_treated .& .!treated_later
@@ -140,6 +143,7 @@ function perform_date_matching(data_copy, all_times, freq, freq_multiplier, star
 
     # Match each distinct date once, then every observation through the lookup
     matched_date = Dict(t => match_date(t, match_to_these_dates, treatment_times[in_sample]) for t in unique(data_copy.time_71X9yTx))
+    data_copy.date_71X9yTx = data_copy.time_71X9yTx
     data_copy.time_71X9yTx = [matched_date[t] for t in data_copy.time_71X9yTx]
     treated_regions = isnothing(treated_regions) ? nothing : treated_regions[in_sample]
     treatment_times = [match_treatment_time(t, match_to_these_dates) for t in treatment_times[in_sample]]

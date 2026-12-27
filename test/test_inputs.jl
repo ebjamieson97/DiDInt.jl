@@ -166,7 +166,10 @@ end
             didint_table("y", "region", "date", data; treated_regions = ["a", "b"], treatment_times = times, covariates = ["x"],
                          ccc = ccc, freq = freq, nperm = 9, seed = 1, kwargs...)
         end
-        @test isequal(run(monthly, [Date(2004, 10), Date(2003, 1)]; freq = "year"), run(yearly, [2005, 2003]))
+        # (apart from the last date of the data)
+        dated, relabelled = run(monthly, [Date(2004, 10), Date(2003, 1)]; freq = "year"), run(yearly, [2005, 2003])
+        @test isequal(select(dated, Not(:end_date)), select(relabelled, Not(:end_date)))
+        @test dated.end_date[1] == "2004" && relabelled.end_date[1] == "2005"
     end
     effect = quiet_call(() -> didint("y", "region", "date", monthly; treated_regions = "a", treatment_times = Date(2004, 10), freq = "year", nperm = 5))
     @test 0.8 < effect.agg.att[1] < 1.2
@@ -371,9 +374,148 @@ end
 @testset "a date range with a single period of the length asked for is a clear error" begin
     panel = DataFrame(region = repeat(["A", "B", "C"], inner = 12), year = repeat(2001:2004, 9), y = sin.(1:36))
     for command in (didint, didint_plot)
-        @test_throws "only one period between 2002-01-01 and 2002-01-01" command("y", "region", "year", panel;
+        @test_throws "only one period between 2002-01-01 and 2003-01-01" command("y", "region", "year", panel;
+            treated_regions = "A", treatment_times = 2003, start_date = 2002, end_date = 2003, freq = "year", freq_multiplier = 5)
+        @test_throws "at least two different dates" command("y", "region", "year", panel;
             treated_regions = "A", treatment_times = 2003, start_date = 2002, end_date = 2002, freq = "year")
         @test_throws "at least two different dates" command("y", "region", "year", panel[panel.year .== 2002, :];
             treated_regions = "A", treatment_times = 2003, freq = "year")
     end
+end
+
+@testset "Dates outside the range used, regions not in the data and regions treated late" begin
+    rng = Xoshiro(1)
+    yearly = DataFrame([(region = r, year = t, y = randn(rng)) for r in ["A", "B", "C", "D"] for t in vcat(1990, 2000:2006) for _ in 1:3])
+    recent = yearly[yearly.year .>= 2000, :]
+    run(data, regions, times; kwargs...) = quiet_call() do
+        didint("y", "region", "year", data; treated_regions = regions, treatment_times = times, nperm = 9, seed = 1, kwargs...)
+    end
+    reference = run(recent, ["A", "B"], [2002, 2004])
+
+    # A date before start_date does not change the automatic period length
+    result = run(yearly, ["A", "B"], [2002, 2004]; start_date = 2000)
+    @test isequal(DataFrame(result), DataFrame(reference))
+    plotted = quiet_call(() -> didint_plot("y", "region", "year", yearly; treated_regions = ["A", "B"], treatment_times = [2002, 2004], start_date = 2000))
+    @test plotted.specs.period_labels == string.(2000:2006)
+
+    # Regions treated after the last date are controls, whatever notyet and end_date
+    for notyet in [false, true]
+        only_a_b = run(recent, ["A", "B"], [2002, 2004]; notyet = notyet)
+        all_listed = run(recent, ["A", "B", "C", "D"], [2002, 2004, 2010, 2011]; notyet = notyet)
+        @test all_listed.agg.att == only_a_b.agg.att
+        @test run(recent, ["A", "B", "C"], [2002, 2004, 2008]; notyet = notyet, end_date = 2010).agg.att == only_a_b.agg.att
+    end
+    @test_throws "No control regions were found" run(recent, ["A", "B", "C", "D"], [2002, 2004, 2005, 2006])
+    # and one treated before the first date is dropped, also with an earlier start_date
+    @test run(recent, ["A", "B"], [1997, 2003]; start_date = 1995).agg.att ≈ run(recent[recent.region .!= "A", :], "B", 2003).agg.att
+
+    # A listed region that is not in the data does not move the observations of the others
+    monthly = DataFrame([(region = r, year = Date(y, m), y = randn(rng)) for r in ["A", "B", "C", "D"] for y in 2000:2005 for m in 1:12])
+    monthly.policy = ifelse.(monthly.region .== "A", "p", "q")
+    times = [Date(2002), Date(2004), Date(2003, 7)]
+    expected = run(monthly, ["A", "B"], times[1:2]; freq = "year")
+    @test run(monthly, ["A", "B", "ZZ"], times; freq = "year").agg.att == expected.agg.att
+    @test run(monthly, ["A", "B", "ZZ"], times; freq = "year", agg = "policy", pvar = "policy").agg.att ==
+          run(monthly, ["A", "B"], times[1:2]; freq = "year", agg = "policy", pvar = "policy").agg.att
+
+    # The dates of the results are those of the data, not of the extra period or the grid
+    late = run(monthly, ["A", "B"], [Date(2002), Date(2005, 7)]; freq = "year")
+    @test (late.specs.start_date, late.specs.end_date) == ("2000", "2005")
+    late = run(monthly, ["A", "B"], [Date(2002), Date(2005, 7)]; freq = "year", date_format = "yyyy-mm-dd")
+    @test (late.specs.start_date, late.specs.end_date) == ("2000-01-01", "2005-12-01")
+end
+
+@testset "Treated regions that enter no estimate" begin
+    # s05 (treated in 2007) is not observed in 2006, the period before its treatment
+    panel = filter(row -> !(row.region == "s05" && row.year == 2006), INTEGRATION_PANEL)
+    without = filter(row -> row.region != "s05", INTEGRATION_PANEL)
+    keep = INTEGRATION_TREATED .!= "s05"
+    for ccc in ["hom", "int"]
+        run(data, regions, times; kwargs...) = input_didint(data; treated_regions = regions, treatment_times = times, ccc = ccc,
+                                                           covariates = ["x1"], kwargs...)
+        # left out of everything, the first stage and the randomization inference included
+        @test isequal(run(panel, INTEGRATION_TREATED, INPUT_TIMES), run(without, INTEGRATION_TREATED[keep], INPUT_TIMES[keep]))
+        # a control for the earlier cohorts: it stays, and randomization inference is not possible
+        notyet = run(panel, INTEGRATION_TREATED, INPUT_TIMES; notyet = true)
+        @test !ismissing(notyet.agg_att[1]) && ismissing(notyet.ri_pval_agg_att[1])
+    end
+    # Without never-treated regions the last cohort has no ATT(r,t) for lack of controls: it is
+    # still a control for the others, and randomization inference is possible
+    all_treated = filter(row -> row.region in INTEGRATION_TREATED, INTEGRATION_PANEL)
+    @test !ismissing(input_didint(all_treated; notyet = true).ri_pval_agg_att[1])
+    @test_logs (:warn, r"left out of the analysis: s05") match_mode = :any didint("y", "region", "year", panel;
+        treated_regions = INTEGRATION_TREATED, treatment_times = INPUT_TIMES, nperm = 5)
+    plotted(data, regions, times) = quiet_call(() -> didint_plot("y", "region", "year", data; treated_regions = regions, treatment_times = times, covariates = ["x1"]))
+    @test same_plot(plotted(panel, INTEGRATION_TREATED, INPUT_TIMES), plotted(without, INTEGRATION_TREATED[keep], INPUT_TIMES[keep]))
+end
+
+@testset "Infinite values, fractional years, reference categories and names" begin
+    panel = copy(INTEGRATION_PANEL)
+    panel.year = Float64.(panel.year)
+    for column in ["y", "x1", "year"]
+        infinite, missing_value = copy(panel), allowmissing(panel)
+        infinite[3, column] = -Inf
+        missing_value[3, column] = missing
+        @test isequal(input_didint(infinite; covariates = ["x1"]), input_didint(missing_value; covariates = ["x1"]))
+    end
+    infinite = copy(panel)
+    infinite.y[3] = Inf
+    @test_logs (:warn, r"infinite values in the 'outcome' column") match_mode = :any didint("y", "region", "year", infinite;
+        treated_regions = INTEGRATION_TREATED, treatment_times = INPUT_TIMES, nperm = 5)
+    @test infinite.y[3] == Inf    # the user's data are not changed
+
+    # Never-treated regions coded as infinite in gvar
+    panel.g = [Float64(get(INTEGRATION_COHORTS, r, Inf)) for r in panel.region]
+    by_gvar = quiet_call(() -> didint("y", "region", "year", panel; gvar = "g", nperm = 5, seed = 1))
+    @test by_gvar.agg.att ≈ quiet_call(() -> didint("y", "region", "year", panel; treated_regions = INTEGRATION_TREATED, treatment_times = INPUT_TIMES, nperm = 5)).agg.att
+    panel.g .= 0.0
+    @test_throws "No treated regions were found" didint("y", "region", "year", panel; gvar = "g")
+
+    # Fractional years
+    fractional = copy(panel)
+    fractional.year[1] += 0.75
+    @test_throws "fractional years in the 'time' column" input_didint(fractional)
+    @test_throws "fractional years in the treatment times" input_didint(panel; treatment_times = INPUT_TIMES .+ 0.5)
+    @test_throws "fractional years in 'start_date'" input_didint(panel; start_date = 2001.5)
+    @test_throws "cannot contain missing or infinite" input_didint(panel; treatment_times = [fill(Inf, 1); INPUT_TIMES[2:end]])
+
+    # ref
+    panel.cat = [["a", "b", "c"][1 + mod(i * i, 3)] for i in 1:nrow(panel)]
+    @test_throws "not one of the 'covariates'" input_didint(panel; covariates = ["cat"], ref = Dict("Cat" => "b"))
+    @test_throws "not a categorical covariate" input_didint(panel; covariates = ["cat", "x1"], ref = Dict("x1" => "b"))
+
+    # A dummy with the name of another covariate
+    panel.cat_b, panel.other = panel.x2, panel.x2
+    for covariates in [["cat_b", "cat"], ["cat", "cat_b"]]
+        renamed = replace(covariates, "cat_b" => "other")
+        @test input_didint(panel; covariates = covariates).agg_att[1] ≈ input_didint(panel; covariates = renamed).agg_att[1]
+    end
+
+    # Regions stored as 1.0, 2.0, ... and given as integers
+    panel.region = [Float64(parse(Int, r[2:end])) for r in panel.region]
+    treated = parse.(Int, chop.(INTEGRATION_TREATED, head = 1, tail = 0))
+    @test input_didint(panel; treated_regions = treated).agg_att[1] ≈ input_didint(panel; treated_regions = Float64.(treated)).agg_att[1]
+    @test input_didint(panel; treated_regions = treated, agg = "policy", treated_policies = "p").att_p ==
+          input_didint(panel; treated_regions = Float64.(treated), agg = "policy", treated_policies = "p").att_p
+
+    @test_throws "The data have no rows" input_didint(panel[1:0, :])
+    empty = allowmissing(panel)
+    empty.y .= missing
+    @test_throws "No observations are left" input_didint(empty)
+end
+
+@testset "Edge case standard errors where a covariate fits a cell exactly" begin
+    x = [0, 1, 0, 1, 1, 0]
+    data = DataFrame(region = repeat(["A", "B"], inner = 12), year = repeat([2000, 2001], inner = 6, outer = 2), x = repeat(x, 4),
+                     y = Float64.([0, 1, 1, 0, 1, 0, 1, 1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 1, 1, 0]))    # y = 1 - x in (B, 2000)
+    run(data, ccc) = input_didint(data; treated_regions = "A", treatment_times = 2001, covariates = "x", ccc = ccc, edgecase = true).se_agg_att[1]
+    @test ismissing(run(data, "int"))
+    data.x[(data.region .== "B") .& (data.year .== 2001)] .= 0
+    for constant in [1.0, 0.3, 1 / 3]
+        data.y[(data.region .== "B") .& (data.year .== 2000)] .= constant
+        @test ismissing(run(data, "region"))
+    end
+    # A small but genuine variance still counts
+    data.y[(data.region .== "B") .& (data.year .== 2000)] = 1 .+ 1e-6 .* [1, 2, 0, 4, 1, 3]
+    @test run(data, "region") > 0
 end

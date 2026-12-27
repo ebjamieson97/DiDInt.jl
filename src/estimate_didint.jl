@@ -214,7 +214,7 @@ in `treatment_times`, and so on. A single treatment time applies to every treate
     Set it to `nothing`, `false` or `0` to never smooth.
 - `seed::Number = rand(1:1000000)`
     An integer to set the random seed for the randomization inference procedure. The same seed gives the
-    same permutations. When a seed is given, the global random number generator is left untouched (the default seed is drawn from it).
+    same permutations, as long as the regions are in the same order. When a seed is given, the global random number generator is left untouched (the default seed is drawn from it).
 - `hc::Union{AbstractString, Number} = "hc1"`
     Specify which heteroskedasticity-consistent covariance matrix estimator (HCCME) should be used.
     Options are `0`, `1`, `2`, `3`, and `4` (or `"hc0"`, `"hc1"`, `"hc2"`, `"hc3"`, `"hc4"`).
@@ -250,7 +250,7 @@ A [`DiDIntResult`](@ref). Displaying it prints a summary of the specification, t
 Its fields hold the results as tables:
 
 - `agg`: the aggregate ATT (for the policy aggregations, the ATT of each policy and, with `combine_policies = true`, the pooled ATT).
-- `sub`: the sub-aggregate ATTs of the chosen `agg`, with the weight of each in the aggregate ATT (`missing` when they are weighted equally).
+- `sub`: the sub-aggregate ATTs of the chosen `agg`, with the weight of each in the aggregate ATT (`missing` when they are weighted equally and for `agg = "policy"`).
 - `att_rt`: the ATT of each treated region in each period from its treatment time on.
 - `specs`: the specification that was estimated, including the period length, the date range and the number of permutations used.
 - `table`: every result in one wide table (also returned by `DataFrame(result)`).
@@ -273,7 +273,7 @@ The wide table has one row per sub-aggregate ATT:
   each policy's weight in it is in `policy_weights`.
 - `nperm`: the number of permutations used in the randomization inference (first row).
 - `weights`: the weight of each sub-aggregate in the aggregate ATT (for the policy aggregations, in its policy's ATT). It is empty
-  (`missing`; `nothing` in the table passed to the wrappers) when the sub-aggregates are weighted equally, under `weighting = "none"` or `"diff"`.
+  (`missing`; `nothing` in the table passed to the wrappers) when the sub-aggregates are weighted equally, under `weighting = "none"` or `"diff"`, and for `agg = "policy"`.
 - `adoption`: `"common"` if every treated region has the same treatment time, otherwise `"staggered"` (as `specs.adoption`).
 - `period`, `start_date` and `end_date`: the period length and the date range of the data used.
 
@@ -345,6 +345,7 @@ function didint(outcome::Union{AbstractString, Symbol},
     # Treated regions and their treatment times, from gvar or from treated_regions and treatment_times
     treated_regions, treatment_times = gvar_or_treatment_times(gvar, treatment_times, treated_regions, data, region;
                                                               event = false, check = "estimate_didint")
+    treated_regions = match_region_type(treated_regions, data, region)
 
     # Policy of each treated region, from pvar or treated_policies
     region_policies = policy_assignments(pvar, treated_policies, treated_regions, gvar, data, region)
@@ -390,15 +391,6 @@ function didint(outcome::Union{AbstractString, Symbol},
     # A single treatment time applies to every treated region.
     treated_regions, treatment_times = check_treated_regions(treated_regions, treatment_times)
 
-    # Make sure control regions exist. Not-yet-treated regions can only serve as controls when
-    # there are at least two treatment times.
-    control_regions = setdiff(unique(data_copy[!, region]), treated_regions)
-    if isempty(control_regions) && !use_pre_controls
-        error("No control regions were found.")
-    elseif isempty(control_regions) && length(unique(treatment_times)) == 1
-        error("No valid control regions were found.")
-    end
-
     # Drop rows with missing values
     data_copy = check_missing_vals(data_copy, region, time, covariates)
 
@@ -413,6 +405,10 @@ function didint(outcome::Union{AbstractString, Symbol},
     data_copy, treatment_times, start_date, end_date, all_times, freq = validate_and_convert_dates(data_copy, time, treatment_times, date_format,
                                                                                                    freq, start_date, end_date)
 
+    # Leave out the treated regions that are not in the data, before their treatment times can
+    # affect the periods
+    treated_regions, treatment_times = validate_treated_regions(treated_regions, treatment_times, data_copy)
+
     # Build the period grid and match every date and treatment time to a period on it
     data_copy, treatment_times, treated_regions, match_to_these_dates, time_to_index, period = perform_date_matching(data_copy, all_times, freq, freq_multiplier,
                                                                                                                     start_date, end_date, treatment_times,
@@ -421,9 +417,23 @@ function didint(outcome::Union{AbstractString, Symbol},
         error("None of the treated regions has a treatment time within the data used (after its first date and no later than its last date).")
     end
 
-    # Check that the treated regions exist, and that each has data before and from its treatment time
-    treated_regions, treatment_times = validate_treated_regions(treated_regions, treatment_times, data_copy)
+    # Make sure control regions exist (among them the regions treated after the last date).
+    # Not-yet-treated regions can only serve as controls when there are at least two treatment times.
+    if isempty(setdiff(unique(data_copy.region_71X9yTx), treated_regions))
+        if !use_pre_controls
+            error("No control regions were found.")
+        elseif length(unique(treatment_times)) == 1
+            error("No valid control regions were found.")
+        end
+    end
+
+    # Check that each treated region has data before and from its treatment time, and leave out
+    # those that enter no estimate
     check_treatment_windows(treated_regions, treatment_times, data_copy)
+    if length(unique(treatment_times)) > 1
+        data_copy, treated_regions, treatment_times = drop_unused_treated_regions(data_copy, treated_regions, treatment_times,
+                                                                                  match_to_these_dates, time_to_index, use_pre_controls)
+    end
 
     # Common adoption: every treated region is first treated in the same period. The second
     # stage is then a single regression that gives the aggregate ATT, or one per policy with a
@@ -507,7 +517,11 @@ function didint(outcome::Union{AbstractString, Symbol},
                                              use_pre_controls, data_copy)
 
     # Randomization inference is only possible if every region has every long difference
-    randomize = check_prior_to_ri(diff_df, ri_diff_df)
+    # and every treated region is observed in the period before its treatment
+    region_periods = Set(zip(data_copy.region_71X9yTx, data_copy.time_dmG5fpM))
+    has_base_period = all((r, match_to_these_dates[time_to_index[g] - 1]) in region_periods
+                          for (r, g) in zip(treated_regions, treatment_times))
+    randomize = check_prior_to_ri(diff_df, ri_diff_df, has_base_period)
 
     #--------------------------------------------------------------------------------------
     # Step 5: ATT(r,t) for every treated region and post-treatment period (Karim & Webb 2025,
@@ -555,8 +569,9 @@ function didint(outcome::Union{AbstractString, Symbol},
         date_format = assume_date_format(period)
     end
     results.period .= string(period)
-    results.start_date .= parse_date_to_string_didint(start_date, date_format)
-    results.end_date .= parse_date_to_string_didint(maximum(data_copy.time_dmG5fpM), date_format)
+    first_date, last_date = extrema(data_copy.date_71X9yTx)
+    results.start_date .= parse_date_to_string_didint(first_date, date_format)
+    results.end_date .= parse_date_to_string_didint(last_date, date_format)
 
     #--------------------------------------------------------------------------------------
     # Step 8: Return the results. The Stata and R wrappers receive the table of results as
@@ -712,18 +727,19 @@ function construct_diff_df(lambda_df, treated_regions, treatment_times, time_to_
 
 end
 
-function check_prior_to_ri(diff_df, ri_diff_df)
+function check_prior_to_ri(diff_df, ri_diff_df, has_base_period)
 
     # Randomization inference gives every region every cohort's treatment time in turn, so it
     # needs each region's long difference in every cell. Returns false, with a warning, if a
-    # region lacks one.
+    # region lacks one, or if a treated region (which is then only used as a not-yet-treated
+    # control) is not observed in the period before its own treatment.
     combined_df = vcat(diff_df, ri_diff_df)
     required_cells = Set(zip(combined_df.t, combined_df.g1))
     cells_of_region = Dict{String, Set{Tuple{Date, Date}}}(r => Set{Tuple{Date, Date}}() for r in unique(combined_df.region))
     for (r, t, g1, diff) in zip(combined_df.region, combined_df.t, combined_df.g1, combined_df.diff)
         ismissing(diff) || push!(cells_of_region[r], (t, g1))
     end
-    randomize = all(length(cells) == length(required_cells) for cells in values(cells_of_region))
+    randomize = has_base_period && all(length(cells) == length(required_cells) for cells in values(cells_of_region))
     if !randomize
         @warn "Randomization inference cannot be performed.\nDid not find all the non-missing values for differences required to implement randomization inference procedure."
     end
@@ -1347,9 +1363,7 @@ function edge_case_se(lambda_indices, vcov_lambda)
     s2_l2_var = vcov_lambda[lambda_indices[2][2], lambda_indices[2][2]]
 
     # If any of the variance terms for lambda are 0, NaN, or Inf then the var(ATT) is not computable
-    if any(x -> x == 0 || isnan(x) || isinf(x), [s1_l1_var, s1_l2_var, s2_l1_var, s2_l2_var])
-        return missing
-    end
+    has_zero_or_undefined_variance([s1_l1_var, s1_l2_var, s2_l1_var, s2_l2_var]) && return missing
 
     se_att = sqrt(s1_l1_var + s1_l2_var + s2_l1_var + s2_l2_var - 2*vcov_lambda[lambda_indices[1][1], lambda_indices[1][2]] -
              2*vcov_lambda[lambda_indices[2][1], lambda_indices[2][2]] + -2*(vcov_lambda[lambda_indices[1][2], lambda_indices[2][2]] -
@@ -1357,6 +1371,16 @@ function edge_case_se(lambda_indices, vcov_lambda)
              vcov_lambda[lambda_indices[1][1], lambda_indices[2][1]]))
     return se_att
 
+end
+
+# A variance below this share of the largest of the four counts as zero
+const ZERO_VARIANCE_RTOL = 1e-20
+
+function has_zero_or_undefined_variance(variances)
+
+    # Is one of the four variances NaN, infinite or zero? Rounding can leave a tiny number in
+    # place of a zero, so a variance counts as zero next to a much larger one.
+    return !all(isfinite, variances) || minimum(variances) <= ZERO_VARIANCE_RTOL * maximum(variances)
 end
 
 function edge_case_se_integrated(fit::CovariateFit, treated, control, t, g1)
@@ -1385,7 +1409,7 @@ function edge_case_se_integrated(fit::CovariateFit, treated, control, t, g1)
     variances = [a' * fit.cell_vcov[cell] * a for cell in cells]
 
     # As in edge_case_se, the variance is not computable if that of any cell is 0, NaN or Inf
-    return all(v -> isfinite(v) && v > 0, variances) ? sqrt(sum(variances)) : missing
+    return has_zero_or_undefined_variance(variances) ? missing : sqrt(sum(variances))
 end
 
 ###########################################################################################

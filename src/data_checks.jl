@@ -20,6 +20,8 @@ function data_type_check(data)
         if !((string(typeof(data)) == "Main.RConnector.RDataFrame") || (string(typeof(data)) == "RConnector.RDataFrame"))
 	    error("'data' needs to be of type DataFrame (or RConnector.RDataFrame if running from R via JuliaConnectoR)")
         end
+    elseif nrow(data) == 0
+        error("The data have no rows.")
     end
 
 end
@@ -124,6 +126,16 @@ function symbol_to_string(outcome, region, time, gvar)
     return outcome, region, time, gvar
 end
 
+function check_whole_years(years, name)
+
+    # Numeric dates are years. A fractional one (such as 2003.75 for a quarter) is not rounded,
+    # which could put the observation in the wrong year.
+    if any(x -> !is_missing_value(x) && abs(x - round(x)) > 1e-6, years)
+        example = first(x for x in years if !is_missing_value(x) && abs(x - round(x)) > 1e-6)
+        error("Found fractional years in $name (such as $example). Use whole years, or dates (see the 'date_format' argument).")
+    end
+end
+
 function start_end_date_checks(date_value, date_name, date_format)
 
     if isnothing(date_value)
@@ -133,6 +145,10 @@ function start_end_date_checks(date_value, date_name, date_format)
     # If it's a number or string, convert to Date, otherwise the function inputs
     # already require to be a date, so just leave it as is
     if eltype(date_value) <: Number
+        if is_missing_value(date_value) || isinf(date_value)
+            error("'$date_name' cannot be missing or infinite.")
+        end
+        check_whole_years([date_value], "'$date_name'")
         date_value = round(Int, date_value)
         if length(string(date_value)) != 4
             error("If '$date_name' is a number it must be 4 digits long.")
@@ -176,13 +192,37 @@ function gvar_or_treatment_times(gvar, treatment_times, treated_regions, data, r
             error("If 'gvar' is specified, do not specify 'treatment_times' and 'treated_regions'!")
         end
 
-        mask = .!ismissing.(data[!, region]) .&& .!ismissing.(data[!, gvar]) .&& data[!, gvar] .!= 0 .&& data[!, gvar] .!= "0" .&& data[!, gvar] .!= "0.0"
+        # (an infinite one counts as missing)
+        infinite = is_infinite_value.(data[!, gvar])
+        if any(infinite)
+            @warn "Found infinite values in the 'gvar' column. They are treated as missing: those regions count as never treated."
+        end
+        mask = .!is_missing_value.(data[!, region]) .&& .!is_missing_value.(data[!, gvar]) .&& .!infinite .&&
+               .!in.(data[!, gvar], Ref((0, "0", "0.0")))
         filtered = unique(data[mask, [region, gvar]])
+        if nrow(filtered) == 0
+            error("No treated regions were found: every value of the 'gvar' column is missing or 0.")
+        end
         treated_regions = filtered[!, region]
         treatment_times = filtered[!, gvar]
 
         return treated_regions, treatment_times
     end
+end
+
+function match_region_type(treated_regions, data, region)
+
+    # Numeric treated regions as they are stored in the region column, so that the region 1
+    # is found in a column that holds 1.0
+    (isnothing(treated_regions) || !(region in names(data))) && return treated_regions
+    is_vector = treated_regions isa AbstractVector
+    column_type = Base.nonmissingtype(eltype(data[!, region]))
+    given_type = is_vector ? Base.nonmissingtype(eltype(treated_regions)) : typeof(treated_regions)
+    if !(column_type <: Number && given_type <: Number) || column_type == given_type
+        return treated_regions
+    end
+    stored = Dict(r => r for r in unique(data[!, region]) if !ismissing(r))
+    return is_vector ? [get(stored, r, r) for r in treated_regions] : get(stored, treated_regions, treated_regions)
 end
 
 # Policy label of every treated region when neither `pvar` nor `treated_policies` is given
@@ -239,7 +279,9 @@ function policy_assignments(pvar, treated_policies, treated_regions, gvar, data,
     end
     assignments = Dict{String, String}()
     for r in regions
-        labels = unique(normalize_policy_label.(data[isequal.(data[!, region], r), pvar]))
+        rows = isequal.(data[!, region], r)
+        any(rows) || continue    # not in the data: ignored, with a warning (validate_treated_regions)
+        labels = unique(normalize_policy_label.(data[rows, pvar]))
         labels = filter(!isnothing, labels)
         if isempty(labels)
             error("No policy found in the 'pvar' column $pvar for treated region $r.")
@@ -284,6 +326,51 @@ function check_treatment_windows(treated_regions, treatment_times, data_copy)
     end
 end
 
+function drop_unused_treated_regions(data_copy, treated_regions, treatment_times, match_to_these_dates, time_to_index,
+                                     use_pre_controls)
+
+    # Under staggered adoption, drop the treated regions that enter no estimate: no ATT(r,t) can
+    # be computed for them (for example because they are not observed in the period before their
+    # treatment) and they are not a control for another cohort either. They are left out of the
+    # first stage and of the inference as well.
+
+    # observed[i, p]: does region i have observations in period p?
+    regions = unique(data_copy.region_71X9yTx)
+    region_index = Dict(r => i for (i, r) in enumerate(regions))
+    observed = falses(length(regions), length(match_to_these_dates))
+    for row in eachrow(unique(data_copy[:, [:region_71X9yTx, :time_71X9yTx]]))
+        observed[region_index[row.region_71X9yTx], time_to_index[row.time_71X9yTx]] = true
+    end
+
+    # Treatment period of every region (0 without one)
+    treated_from = zeros(Int, length(regions))
+    for (r, g) in zip(treated_regions, treatment_times)
+        treated_from[region_index[r]] = time_to_index[g]
+    end
+
+    # Regions with an ATT(r,t), and the controls of those ATT(r,t)'s
+    has_att, is_control = falses(length(regions)), falses(length(regions))
+    for g in unique(treated_from[treated_from .> 0]), t in g:length(match_to_these_dates)
+        both_periods = observed[:, g - 1] .& observed[:, t]
+        treated = both_periods .& (treated_from .== g)
+        controls = both_periods .& ((treated_from .== 0) .| (use_pre_controls .& (treated_from .> t)))
+        if any(treated) && any(controls)
+            has_att .|= treated
+            is_control .|= controls
+        end
+    end
+    any(has_att) || return data_copy, treated_regions, treatment_times    # the error comes with the long differences
+
+    unused = Set(regions[(treated_from .> 0) .& .!has_att .& .!is_control])
+    if !isempty(unused)
+        keep = treated_regions .∉ Ref(unused)
+        @warn "No ATT can be computed for the following treated regions, because there are no observations of them (or of any control region) in the period before their treatment and in a period from their treatment on. They are left out of the analysis: $(join(treated_regions[.!keep], ", "))"
+        data_copy = data_copy[data_copy.region_71X9yTx .∉ Ref(unused), :]
+        treated_regions, treatment_times = treated_regions[keep], treatment_times[keep]
+    end
+    return data_copy, treated_regions, treatment_times
+end
+
 
 ###########################################################################################
 # Section 3: Columns, missing values and regions                                           #
@@ -304,6 +391,8 @@ function validate_data(data_copy, outcome, region, time, covariates, treatment_t
         error("Column '$outcome' must be numeric, but found $(eltype(data_copy[!, outcome]))")
     end
     data_copy.outcome_71X9yTx = data_copy[!, outcome]
+    data_copy = infinite_to_missing(data_copy, "outcome_71X9yTx", "'outcome'")
+    data_copy = infinite_to_missing(data_copy, time, "'time'")
 
     # Check that the specified covariates exist
     if !isnothing(covariates)
@@ -314,12 +403,19 @@ function validate_data(data_copy, outcome, region, time, covariates, treatment_t
         if !isempty(missing_cov)
             error("The following covariates could not be found in the data $(join(missing_cov, ", "))")
         end
+        for cov in covariates
+            data_copy = infinite_to_missing(data_copy, cov, "'$cov'")
+        end
     elseif warn_missing_covariates
         @warn "No covariates specified!"
     end
 
     # Ensure that treatment_times, if a number, are all 4 digit entries
+    if any(x -> is_missing_value(x) || is_infinite_value(x), treatment_times isa AbstractVector ? treatment_times : [treatment_times])
+        error("'treatment_times' cannot contain missing or infinite values.")
+    end
     if Base.nonmissingtype(eltype(treatment_times)) <: Number
+        check_whole_years(treatment_times, "the treatment times")
         treatment_times = round.(Int, treatment_times)
         treatment_times_numeric = true
         if isnothing(date_format)
@@ -349,7 +445,8 @@ function validate_data(data_copy, outcome, region, time, covariates, treatment_t
     # A numeric time column must hold 4 digit years
     nonmissing_time_type = Base.nonmissingtype(eltype(data_copy[!, time]))
     if nonmissing_time_type <: Number
-        data_copy[!, time] = [ismissing(t) ? missing : round(Int, t) for t in data_copy[!, time]]
+        check_whole_years(data_copy[!, time], "the 'time' column")
+        data_copy[!, time] = [is_missing_value(t) ? missing : round(Int, t) for t in data_copy[!, time]]
         time_column_numeric = true
         unique_time_lengths = unique(length.(string.(skipmissing(data_copy[!, time]))))
         if isempty(unique_time_lengths) || length(unique_time_lengths) > 1 || unique_time_lengths[1] != 4
@@ -368,6 +465,18 @@ end
 
 # A value that counts as missing: missing, nothing or NaN
 is_missing_value(x) = x === missing || x === nothing || (x isa AbstractFloat && isnan(x))
+
+is_infinite_value(x) = x isa AbstractFloat && isinf(x)
+
+function infinite_to_missing(data_copy, column, label)
+
+    # Infinite values (the result of log(0) or of a division by zero) become missing, with a warning
+    if any(is_infinite_value, data_copy[!, column])
+        @warn "Found infinite values in the $label column (they can come from a division by zero or from log(0)). Treating them as missing."
+        data_copy[!, column] = [is_infinite_value(x) ? missing : x for x in data_copy[!, column]]
+    end
+    return data_copy
+end
 
 function drop_missing_rows(data_copy, column, label)
 
@@ -390,6 +499,9 @@ function check_missing_vals(data_copy, region, time, covariates)
         for cov in covariates
             data_copy = drop_missing_rows(data_copy, cov, "'$cov'")
         end
+    end
+    if nrow(data_copy) == 0
+        error("No observations are left after dropping those with missing values.")
     end
 
     return data_copy
@@ -536,19 +648,20 @@ function validate_and_convert_dates(data_copy, time, treatment_times, date_forma
         end
     end
 
-    # Keep the data between start_date and end_date (by default, the first and last dates in the data)
-    all_times = sort(unique(data_copy.time_71X9yTx))
+    # Keep the data between start_date and end_date (by default, the first and last dates in the data).
+    # all_times holds the dates that are kept: the others do not affect the length of the periods.
     if isnothing(start_date)
-        start_date = minimum(all_times)
+        start_date = minimum(data_copy.time_71X9yTx)
     end
     if isnothing(end_date)
-        end_date = maximum(all_times)
+        end_date = maximum(data_copy.time_71X9yTx)
     end
     data_copy = data_copy[(data_copy.time_71X9yTx .>= start_date) .& (data_copy.time_71X9yTx .<= end_date), :]
 
     if nrow(data_copy) == 0
         error("After filtering by 'start_date' and 'end_date' found only 0 rows of data!")
     end
+    all_times = sort(unique(data_copy.time_71X9yTx))
 
     return data_copy, treatment_times, start_date, end_date, all_times, freq
 end
@@ -565,11 +678,29 @@ function process_covariates(covariates, data_copy, ref)
     # Float64. The categories are sorted, so that the order of the dummies, which decides which
     # one is dropped when they are collinear, does not depend on the order of the rows.
     # Returns the data and the names of the covariate columns to use.
+    # A dummy whose name is that of another covariate gets an underscore after its name.
     covariates_to_include = String[]
+    ref = isnothing(ref) ? nothing : Dict(string(name) => category for (name, category) in ref)
+    is_categorical(cov) = Base.nonmissingtype(eltype(data_copy[!, cov])) <: Union{AbstractString, CategoricalValue}
+    if !isnothing(ref)
+        for name in sort(collect(keys(ref)))
+            if isnothing(covariates) || !(name in covariates)
+                error("'ref' gives a reference category for '$name', which is not one of the 'covariates'.")
+            elseif !is_categorical(name)
+                error("'ref' gives a reference category for '$name', which is not a categorical covariate.")
+            end
+        end
+    end
+    function dummy_name(name)
+        while name in covariates || name in covariates_to_include
+            name *= "_"
+        end
+        return name
+    end
     if !isnothing(covariates)
         for cov in covariates
             cov_type = Base.nonmissingtype(eltype(data_copy[!, cov]))
-            if cov_type <: AbstractString || cov_type <: CategoricalValue
+            if is_categorical(cov)
                 unique_categories = sort(unique(data_copy[!, cov]))
                 if length(unique_categories) >= 2
 
@@ -585,16 +716,16 @@ function process_covariates(covariates, data_copy, ref)
                     if length(unique_categories) > 2
                         for category in unique_categories
                             if category != refcat
-                                newcol = Symbol("$(cov)_$(category)")
+                                newcol = dummy_name("$(cov)_$(category)")
                                 data_copy[!, newcol] = (data_copy[!, cov] .== category) .|> Int
-                                push!(covariates_to_include, string(newcol))
+                                push!(covariates_to_include, newcol)
                             end
                         end
                     elseif length(unique_categories) == 2
                         # One dummy for the non-reference category, in the column it is registered under
-                        newcol = Symbol("$(cov)_not_$(refcat)")
+                        newcol = dummy_name("$(cov)_not_$(refcat)")
                         data_copy[!, newcol] = (data_copy[!, cov] .!= refcat) .|> Int
-                        push!(covariates_to_include, string(newcol))
+                        push!(covariates_to_include, newcol)
                     end
                 else
                     error("$cov Only detected one unique factor ($unique_categories) in factor variable $cov.")
