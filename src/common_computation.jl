@@ -821,11 +821,13 @@ function first_stage_edgecase(data_working, ccc, covariates_to_include, lambda_d
         if estimable
             resid = y .- Z * β
             # A cell in which neither the outcome nor the covariates vary (such as a cell with
-            # one observation) is fitted exactly by its dummy. Its residuals are set to exactly
-            # zero: rounding leaves about 1e-16, which edge_case_se would take for a variance.
-            for j in 1:n_cells
-                in_cell = findall(!iszero, view(D_block, :, j))
-                if allequal(view(y, in_cell)) && all(allequal(view(Z, in_cell, l)) for l in n_cells+1:size(Z, 2))
+            # one observation) is fitted exactly by its dummy, and so is every cell if the outcome
+            # varies within none of them. Such residuals are set to exactly zero: rounding
+            # leaves about 1e-16, which edge_case_se would take for a variance.
+            in_cells = [findall(!iszero, view(D_block, :, j)) for j in 1:n_cells]
+            constant = [allequal(view(y, in_cell)) for in_cell in in_cells]
+            for (j, in_cell) in enumerate(in_cells)
+                if all(constant) || (constant[j] && all(allequal(view(Z, in_cell, l)) for l in n_cells+1:size(Z, 2)))
                     resid[in_cell] .= 0
                 end
             end

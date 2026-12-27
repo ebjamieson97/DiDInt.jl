@@ -248,6 +248,6 @@ end
                       treatment_times = [2004, 2004, 2006, 2006, 2007], covariates = covariates,
                       ccc = "int", agg = "rgt", nperm = 9, seed = 1234)
     end
-    # "male" is the reference category (first seen), so the dummy is 1 for "female", i.e. x2
+    # "female" is the reference category (first in sorted order), so the dummy is 1 - x2
     @test run(["x1", "sex"]).sub.att ≈ run(["x1", "x2"]).sub.att atol = 1e-10
 end

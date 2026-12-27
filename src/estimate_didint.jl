@@ -183,7 +183,7 @@ in `treatment_times`, and so on. A single treatment time applies to every treate
     treated later than another.
 - `ref::Union{Dict{<:AbstractString, <:AbstractString}, Nothing} = nothing`
     A dictionary specifying which category in a categorical variable should be used
-    as the reference (baseline) category.
+    as the reference (baseline) category. By default, the first category in sorted order.
 
 ## Date Processing & Period Grid Construction
 - `date_format::Union{AbstractString, Nothing} = nothing`
@@ -416,7 +416,7 @@ function didint(outcome::Union{AbstractString, Symbol},
     # Build the period grid and match every date and treatment time to a period on it
     data_copy, treatment_times, treated_regions, match_to_these_dates, time_to_index, period = perform_date_matching(data_copy, all_times, freq, freq_multiplier,
                                                                                                                     start_date, end_date, treatment_times,
-                                                                                                                    treated_regions; drop_already_treated = true)
+                                                                                                                    treated_regions)
     if isempty(treated_regions)
         error("None of the treated regions has a treatment time within the data used (after its first date and no later than its last date).")
     end
@@ -1382,8 +1382,10 @@ function edge_case_se_integrated(fit::CovariateFit, treated, control, t, g1)
     all(haskey(fit.cell_vcov, cell) for cell in cells) || return missing
 
     a = vcat(1.0, fit.xbar[(treated, t)])
-    variance = sum(a' * fit.cell_vcov[cell] * a for cell in cells)
-    return isfinite(variance) && variance > 0 ? sqrt(variance) : missing
+    variances = [a' * fit.cell_vcov[cell] * a for cell in cells]
+
+    # As in edge_case_se, the variance is not computable if that of any cell is 0, NaN or Inf
+    return all(v -> isfinite(v) && v > 0, variances) ? sqrt(sum(variances)) : missing
 end
 
 ###########################################################################################

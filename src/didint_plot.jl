@@ -112,7 +112,7 @@ in `treatment_times`, and so on.
     or, `nothing` (default).
 - `ref::Union{Dict{<:AbstractString, <:AbstractString}, Nothing} = nothing`
     A dictionary specifying which category in a categorical variable should be used
-    as the reference (baseline) category.
+    as the reference (baseline) category. By default, the first category in sorted order.
 
 ## Control Regions
 - `notyet::Bool = false`
@@ -150,8 +150,8 @@ in `treatment_times`, and so on.
 
 # Returns
 A [`DiDIntPlot`](@ref), which is drawn with `plot`. It has one table (a DataFrame) for each kind of plot data that
-was prepared, in the field of the same name; the others are empty. In every table `time` is the date of a period
-and `period` its number, counted from 0.
+was prepared, in the field of the same name; the others are empty. In the parallel trends tables `time` is the
+date of a period and `period` its number, counted from 0.
 
 - `conditional`: one row per region, period and `ccc` option, with the region's mean outcome in that period,
   residualized by the covariates as the `ccc` option specifies (`lambda`), and the number of observations of the
@@ -299,10 +299,6 @@ function didint_plot(
     data_copy, treatment_times, start_date, end_date, all_times, freq = validate_and_convert_dates(data_copy, time, treatment_times, date_format,
                                                                                                    freq, start_date, end_date)
 
-    # A region treated at or before the first date is not counted as a treated region below. It is
-    # not a control region either, as it is treated throughout.
-    always_treated = has_treated_regions ? string.(treated_regions[treatment_times .<= start_date]) : String[]
-
     # Build the period grid and match every date and treatment time to a period on it
     data_copy, treatment_times, treated_regions, period_dates, time_to_index, period = perform_date_matching(data_copy, all_times, freq, freq_multiplier, start_date,
                                                                                                              end_date, treatment_times, treated_regions)
@@ -381,7 +377,7 @@ function didint_plot(
 
     # The control regions of a treated region in a period
     controls_of = has_treated_regions ? control_regions_function(unique(String.(data_copy.region_71X9yTx)), treated_regions, treatment_times,
-                                                               always_treated, notyet) : nothing
+                                                               notyet) : nothing
 
     conditional_lambda = master_lambda[master_lambda.ccc .!= "int", :]
     conditional = wants("conditional") ? conditional_trends_data(conditional_lambda, n_obs, time_to_index, date_label) : DataFrame()
@@ -412,7 +408,7 @@ function didint_plot(
              covariates = isnothing(covariates) ? String[] : String.(covariates),
              treated_regions = has_treated_regions ? String.(treated_regions) : String[],
              treatment_times = String[date_label(date) for date in treatment_times],
-             treatment_periods = treatment_periods, always_treated = String.(always_treated),
+             treatment_periods = treatment_periods,
              period_labels = String[date_label(date) for date in period_dates],
              notyet = notyet, weights = weights, ci = Float64(ci), hc = hc,
              period = string(period), start_date = date_label(start_date), end_date = date_label(end_date))
@@ -438,16 +434,16 @@ end
 # Section 2: Parallel trends data (conditional and integrated)                            #
 ###########################################################################################
 
-function control_regions_function(regions, treated_regions, treatment_times, always_treated, notyet)
+function control_regions_function(regions, treated_regions, treatment_times, notyet)
 
     # The control regions of a treated region r in a period, as a function of r and the date t of
     # the period: the never-treated regions and, with `notyet`, the regions of later cohorts that
     # are not yet treated in t. From the treatment of r on these are the controls of didint();
     # before it, they are the regions that are untreated both in t and in the periods around the
-    # treatment of r. A region treated throughout the data (`always_treated`) is never a control.
+    # treatment of r.
     treated_regions = String.(treated_regions)
     treatment_time = Dict(zip(treated_regions, treatment_times))
-    never_treated = sort(String.(setdiff(regions, treated_regions, always_treated)), by = custom_sort_order)
+    never_treated = sort(String.(setdiff(regions, treated_regions)), by = custom_sort_order)
     later = sort(treated_regions, by = custom_sort_order)
     return function (r, t)
         notyet || return never_treated

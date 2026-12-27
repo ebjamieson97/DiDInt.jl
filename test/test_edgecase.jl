@@ -74,6 +74,13 @@ end
         enough.y .*= scale
         @test isapprox(edge_se(enough; ccc = ccc), scale * edge_se(edgecase_panel(3); ccc = ccc); rtol = 1e-8)
     end
-    # With a covariate that varies in the cell the cell's residuals are not zero, and the SE is reported
-    @test edge_se(edgecase_panel(3; constant = true); ccc = "hom", covariates = "x") > 0
+    # With a covariate that varies in the cell the cell's residuals are not zero, and the SE is reported,
+    # except under "int", where the cell has slopes of its own (which are zero)
+    @test edge_se(edgecase_panel(5; constant = true); ccc = "hom", covariates = "x") > 0
+    @test edge_se(edgecase_panel(5); ccc = "int", covariates = "x") > 0
+    for scale in [1.0, 0.1, 12345.678, 1e6 / 3]
+        panel = edgecase_panel(5; constant = true)
+        panel.y .*= scale
+        @test ismissing(edge_se(panel; ccc = "int", covariates = "x"))
+    end
 end

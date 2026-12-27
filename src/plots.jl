@@ -502,7 +502,7 @@ function conditional_layout(plot::DiDIntPlot, treated, ccc)
                 add_line!(series, panel, region, "Regions", :region, 1, region_rows.period, region_rows.lambda)
             elseif region in treated
                 add_line!(series, panel, region, region, :treated, color[region], region_rows.period, region_rows.lambda)
-            elseif !(region in specs.treated_regions) && !(region in specs.always_treated)
+            elseif !(region in specs.treated_regions)
                 add_line!(series, panel, region, "Control regions", :control, 0, region_rows.period, region_rows.lambda)
             end
         end
@@ -522,11 +522,10 @@ function control_regions_of(plot::DiDIntPlot, regions)
 
     # The control regions of a treated region r, as a function of the period: among `regions`, the
     # never-treated regions and, with `notyet`, the regions of later cohorts that are not yet
-    # treated in that period, as in didint() (see control_regions_function). Regions treated
-    # throughout are never controls.
+    # treated in that period, as in didint() (see control_regions_function).
     specs = plot.specs
     treatment_period = Dict(zip(specs.treated_regions, specs.treatment_periods))
-    never_treated = sorted_regions(setdiff(regions, specs.treated_regions, specs.always_treated))
+    never_treated = sorted_regions(setdiff(regions, specs.treated_regions))
     later = sorted_regions(intersect(specs.treated_regions, regions))
     return function (r, period)
         specs.notyet || return never_treated

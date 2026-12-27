@@ -77,7 +77,7 @@ end
     specs = x.specs
     @test specs.outcome == "y" && !specs.notyet && specs.covariates == INTEGRATION_COVARIATES
     @test specs.treated_regions == INTEGRATION_TREATED && specs.treatment_periods == PLOT_TREATMENT_PERIODS
-    @test specs.treatment_times == string.(INPUT_TIMES) && isempty(specs.always_treated)
+    @test specs.treatment_times == string.(INPUT_TIMES)
     @test specs.period == "1 year" && specs.start_date == "2001" && specs.end_date == "2008"
     @test specs.period_labels == string.(2001:2008) && sort(specs.ccc) == ["add", "hom", "int", "none", "region", "time"]
     @test plot_object(notyet = true).specs.notyet
@@ -114,12 +114,12 @@ end
     @test_throws r"need the treated regions" without_treated(plot_type = ["conditional", "event"])
     @test_throws r"need the treated regions" without_treated(plot_type = "integrated", ccc = "int")
 
-    # A region treated at or before the first date is remembered as such
-    early = quiet_call() do
-        DiDInt.didint_plot("y", "region", "year", INTEGRATION_PANEL; treated_regions = vcat(INTEGRATION_TREATED, "s06"),
-                           treatment_times = vcat(INPUT_TIMES, 2001), ccc = "none")
-    end
-    @test early.specs.treated_regions == INTEGRATION_TREATED && early.specs.always_treated == ["s06"]
+    # The observations of a region treated at or before the first date are dropped, as in didint()
+    early(data, regions, times) = DiDInt.didint_plot("y", "region", "year", data; treated_regions = regions, treatment_times = times,
+                                                     covariates = INTEGRATION_COVARIATES)
+    dropped = @test_logs (:warn, r"Their observations are dropped: s06") match_mode = :any early(INTEGRATION_PANEL,
+        vcat(INTEGRATION_TREATED, "s06"), vcat(INPUT_TIMES, 2001))
+    @test same_plot(dropped, quiet_call(() -> early(filter(row -> row.region != "s06", INTEGRATION_PANEL), INTEGRATION_TREATED, INPUT_TIMES)))
 
     # Dates are strings in every table and in the specifications, as the Stata and R wrappers need
     @test !any(eltype(column) <: DiDInt.Dates.TimeType for field in DiDInt.PLOT_TYPES for column in eachcol(getfield(x, Symbol(field))))

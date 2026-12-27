@@ -153,6 +153,50 @@ end
     @test_throws r"None of the treated regions" input_didint(; treated_regions = ["s01"], treatment_times = [2001])
 end
 
+@testset "Treatment times inside the last period" begin
+    # Monthly data in yearly periods: observations from a treatment time inside the last year on
+    # are in a period of their own, for every region, as if they were from the next year
+    monthly = DataFrame([(region = r, date = Date(year, month), y = sin(37.0 * i + 5 * year + month) / 10, x = cos(11.0 * i * month + year))
+                         for (i, r) in enumerate(["a", "b", "c", "d", "e", "f"]) for year in 2001:2004 for month in 1:12])
+    monthly.y .+= (monthly.region .== "a") .& (monthly.date .>= Date(2004, 10))
+    yearly = copy(monthly)
+    yearly.date = [date >= Date(2004, 10) ? 2005 : year(date) for date in monthly.date]
+    for ccc in ["hom", "int"], kwargs in [(agg = "rgt",), (agg = "cohort", notyet = true)]
+        run(data, times; freq = nothing) = quiet_call() do
+            didint_table("y", "region", "date", data; treated_regions = ["a", "b"], treatment_times = times, covariates = ["x"],
+                         ccc = ccc, freq = freq, nperm = 9, seed = 1, kwargs...)
+        end
+        @test isequal(run(monthly, [Date(2004, 10), Date(2003, 1)]; freq = "year"), run(yearly, [2005, 2003]))
+    end
+    effect = quiet_call(() -> didint("y", "region", "date", monthly; treated_regions = "a", treatment_times = Date(2004, 10), freq = "year", nperm = 5))
+    @test 0.8 < effect.agg.att[1] < 1.2
+
+    # Two dates that the automatic period length puts in one period
+    two = DataFrame(region = repeat(["a", "b", "c"], inner = 4), date = repeat([Date(2020, 1, 1), Date(2020, 1, 11)], 6),
+                    y = [1.0, 5, 2, 6, 0, 1, 1, 2, 3, 3, 4, 4])
+    result = quiet_call(() -> didint("y", "region", "date", two; treated_regions = "a", treatment_times = Date(2020, 1, 11), nperm = 5))
+    @test result.agg.att[1] ≈ 3.5
+end
+
+@testset "Categories do not depend on the order of the rows" begin
+    # Four categories, not all of them in every cell, so that under "int" cells drop some
+    panel = copy(INTEGRATION_PANEL)
+    panel.cat = [["w", "a", "m", "e"][1 + mod(i * i + div(i, 7), 4)] for i in 1:nrow(panel)]
+    for ccc in ["hom", "int"], ref in [nothing, Dict("cat" => "m")]
+        run(data) = input_didint(data; ccc = ccc, agg = "rgt", covariates = ["cat", "x1"], ref = ref).att_rgt
+        original = run(panel)
+        for first_category in ["w", "a", "m", "e"]
+            @test run(sort(panel, order(:cat, by = c -> c != first_category))) ≈ original atol = 1e-9
+        end
+        reversed = run(reverse(panel))
+        @test reversed ≈ original atol = 1e-9
+    end
+    _, names = DiDInt.process_covariates(["cat"], copy(panel), nothing)
+    @test names == ["cat_e", "cat_m", "cat_w"]
+    _, names = DiDInt.process_covariates(["cat"], copy(panel), Dict("cat" => "m"))
+    @test names == ["cat_a", "cat_e", "cat_w"]
+end
+
 @testset "Automatic period length" begin
     years(values) = Date.(values)
     @test DiDInt.get_max_period(years(2001:2008)) == Year(1)

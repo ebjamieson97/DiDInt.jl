@@ -561,14 +561,16 @@ end
 function process_covariates(covariates, data_copy, ref)
 
     # Convert factor covariates into numeric dummy variable columns, one per category other
-    # than the reference category (`ref`, or the first category seen), and numeric covariates
-    # to Float64. Returns the data and the names of the covariate columns to use.
+    # than the reference category (`ref`, or the first category), and numeric covariates to
+    # Float64. The categories are sorted, so that the order of the dummies, which decides which
+    # one is dropped when they are collinear, does not depend on the order of the rows.
+    # Returns the data and the names of the covariate columns to use.
     covariates_to_include = String[]
     if !isnothing(covariates)
         for cov in covariates
             cov_type = Base.nonmissingtype(eltype(data_copy[!, cov]))
             if cov_type <: AbstractString || cov_type <: CategoricalValue
-                unique_categories = unique(data_copy[!, cov])
+                unique_categories = sort(unique(data_copy[!, cov]))
                 if length(unique_categories) >= 2
 
                     if !isnothing(ref) && haskey(ref, cov)

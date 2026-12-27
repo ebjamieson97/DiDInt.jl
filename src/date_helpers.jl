@@ -84,15 +84,15 @@ end
 ###########################################################################################
 
 function perform_date_matching(data_copy, all_times, freq, freq_multiplier, start_date, end_date,
-                               treatment_times, treated_regions; drop_already_treated = false)
+                               treatment_times, treated_regions)
 
     # Build the period grid (of the given `freq`, or of the longest gap between dates in the data)
     # and match the dates of the observations and the treatment times to it.
     # A region whose treatment time is not within the sample is not a treated region of the
     # analysis and is removed from `treated_regions`, with a warning:
     #   - treated at or before the first date: it is treated throughout, so it has no
-    #     pre-treatment period and is not a valid control either. With `drop_already_treated`
-    #     its observations are removed from the data.
+    #     pre-treatment period and is not a valid control either. Its observations are removed
+    #     from the data.
     #   - treated after the last date: it is untreated throughout and serves as a control.
 
     # Do date matching procedure
@@ -122,18 +122,21 @@ function perform_date_matching(data_copy, all_times, freq, freq_multiplier, star
     if !isnothing(treated_regions)
         if any(already_treated)
             regions = join(treated_regions[already_treated], ", ")
-            if drop_already_treated
-                @warn "The following regions are treated at or before the first date of the data used ($start_date), so they have no pre-treatment period and cannot serve as controls. Their observations are dropped: $regions"
-                data_copy = data_copy[.!in.(data_copy.region_71X9yTx, Ref(treated_regions[already_treated])), :]
-            else
-                @warn "The following regions are treated at or before the first date of the data used ($start_date) and are not counted as treated regions: $regions"
-            end
+            @warn "The following regions are treated at or before the first date of the data used ($start_date), so they have no pre-treatment period and cannot serve as controls. Their observations are dropped: $regions"
+            data_copy = data_copy[.!in.(data_copy.region_71X9yTx, Ref(treated_regions[already_treated])), :]
         end
         if any(treated_later)
             @warn "The following regions are treated after the last date of the data used ($end_date), so they are untreated throughout and are used as controls: $(join(treated_regions[treated_later], ", "))"
         end
     end
     in_sample = .!already_treated .& .!treated_later
+
+    # A treatment time after the last date of the grid falls inside the last period. One more
+    # period is added after it, which takes the observations from the treatment time on, as the
+    # next period does when a treatment time falls inside an earlier period (see match_date).
+    if any(treatment_times[in_sample] .> last(match_to_these_dates))
+        push!(match_to_these_dates, start_date + length(match_to_these_dates) * period)
+    end
 
     # Match each distinct date once, then every observation through the lookup
     matched_date = Dict(t => match_date(t, match_to_these_dates, treatment_times[in_sample]) for t in unique(data_copy.time_71X9yTx))
@@ -189,12 +192,8 @@ function match_date(t::Date, periods::Vector{Date}, treatment_times::Vector{Date
 end
 
 function match_treatment_time(t::Date, periods::Vector{Date})
-    i = searchsortedfirst(periods, t)
-    if i > length(periods)
-        return periods[end]
-    else
-        return periods[i]
-    end
+    # The first period at or after the treatment time
+    return periods[searchsortedfirst(periods, t)]
 end
 
 function get_max_period(times)

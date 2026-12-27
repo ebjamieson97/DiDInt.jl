@@ -118,7 +118,7 @@ In Step 4 of the [Five Step Estimation Procedure](@ref), a choice needs to be ma
 | By period, $t$                                                   | Those in period $t$, across treatment times                                   | `"calendar"`         |
 | By policy (and within policy)                                    | See the [Policies](@ref) section                                              | `"policy"`, `"policy_gt"`, `"policy_cohort"`, `"policy_calendar"`, `"policy_time"` |
 
-Whichever option is chosen, the aggregate ATT (`agg_att`) is always reported: it is the weighted mean of the subaggregate ATTs of that option. Because it is a mean of subaggregates, the aggregate ATT can differ across `agg` options. It is the same for every `agg` option when `weighting` is `"both"` (the default) or `"att"` (see [Aggregate ATT Equivalency](@ref)).
+For every option other than the policy options, the aggregate ATT (`agg_att`) is reported: it is the weighted mean of the subaggregate ATTs of that option. Because it is a mean of subaggregates, the aggregate ATT can differ across `agg` options. It is the same for every `agg` option when `weighting` is `"both"` (the default) or `"att"` (see [Aggregate ATT Equivalency](@ref)).
 
 ## Weighting
 
@@ -381,13 +381,13 @@ Once the period grid is established, each observation in the data is matched to 
    - If $t \geq T^*$: the observation is matched to the later of the two periods
 
    This adjustment ensures that observations are not incorrectly assigned to pre-treatment periods when they occur after treatment begins within that period.
-3. Treatment time matching: Treatment times themselves are matched to the first grid period date that is greater than or equal to the treatment time, ensuring treatments are associated with the correct period on the grid.
+3. Treatment time matching: Treatment times themselves are matched to the first grid period date that is greater than or equal to the treatment time, ensuring treatments are associated with the correct period on the grid. If a treatment time is later than the last grid date, one more period is added to the grid, and all observations at or after that treatment time are matched to it.
 
 ### Treatment Times Outside the Data
 
 A treated region is part of the analysis as a treated region only if its treatment time falls within the data used, that is, after the first date and no later than the last date (after any restriction through `start_date` and `end_date`). Otherwise, with a warning:
 
-- A region treated at or before the first date is treated throughout the data. It has no pre-treatment period, so no ATT can be computed for it, and it is not a valid control either. Its observations are dropped by `didint()`.
+- A region treated at or before the first date is treated throughout the data. It has no pre-treatment period, so no ATT can be computed for it, and it is not a valid control either. Its observations are dropped.
 - A region treated after the last date is untreated throughout the data, and is used as a control like a never-treated region.
 
 Each treated region can only have one treatment time: listing a region twice, or a `gvar` column that takes more than one value within a region, is an error.
@@ -493,7 +493,7 @@ The randomization procedure used in **DiDInt.jl** follows the procedure describe
 
 The **DiDInt.jl** implementation of the randomization inference procedure is as follows:
 
-1. The total number of unique alternative treatment assignments is calculated by $\frac{N!}{(N-n)! \prod_{m \in M} n_m!} - 1$, where $N$ is the total number of regions, $n$ is the number of treated regions, $M$ is the set of unique treatment times, and $n_m$ is the number of regions treated at time $m$. (For the policy aggregation options, $M$ is the set of unique combinations of treatment time and policy.) The number of permutations considered during the procedure, $nperm^{*}$, is the lesser of this total and the user-supplied `nperm` value.
+1. The total number of unique alternative treatment assignments is calculated by $\frac{N!}{(N-n)! \prod_{m \in M} n_m!} - 1$, where $N$ is the number of regions (those with at least one long difference), $n$ is the number of treated regions, $M$ is the set of unique treatment times, and $n_m$ is the number of regions treated at time $m$. (For the policy aggregation options, $M$ is the set of unique combinations of treatment time and policy.) The number of permutations considered during the procedure, $nperm^{*}$, is the lesser of this total and the user-supplied `nperm` value.
 2. If the total does not exceed `nperm`, every alternative assignment is used. Otherwise, $nperm^{*}$ distinct alternative assignments are drawn at random, each being equally likely. The assignments are drawn without repetition and never include the actual assignment; the `seed` argument makes the draws reproducible.
 3. Subaggregate and aggregate ATTs are then calculated for each alternative assignment, as if the regions that received the treatment times in that assignment had been the treated regions. The $\hat{\lambda}_{r,t}$ values do not depend on which regions are treated, so Step 1 is not repeated, and the estimates for all alternative assignments are computed together (see [Fast Computation of Randomization Inference and Jackknife](@ref)). The distribution of estimates resulting from the alternative assignments is compared against the estimates computed when using the actual assignment of treatment times:
 
@@ -508,7 +508,7 @@ This is the more conservative of the two p-values discussed in [MacKinnon and We
 
     Floyd's algorithm ([Bentley and Floyd, 1987](https://doi.org/10.1145/30401.315746)) draws distinct whole numbers at random, without replacement. Each number $k$ is mapped to the $k$-th assignment in a lexicographically ordered list of every distinct treatment assignment, using the procedure for finding the $k$-th permutation of an ordered multiset; the list itself is never created. The actual assignment is excluded by computing its position in that list and adding 1 to every drawn number at or above that position.
 
-Alternative assignments are evaluated in batches of 500, so memory use does not grow with `nperm`.
+Alternative assignments are evaluated in batches of 500 to limit memory use.
 
 For the `"region"` and `"rgt"` options, each treated region's treatment time is assigned to a randomly drawn region in each alternative assignment, and that region's estimate is used in its place.
 
@@ -532,7 +532,7 @@ This applies to the unsmoothed p-value. With [Kernel-Smoothed P-Values](@ref), a
 
 ### When Randomization Inference Is Not Performed
 
-It should also be noted that the randomization inference procedure will not run unless it is possible to calculate the long differences for each $(g,t)$ used in the computation of the actual ATT values for *every* region, treated or not: under an alternative assignment any region can take the place of a treated region. If a region is not observed in one of the periods involved (which may occur in datasets with missing values or inconsistent time period coverage across regions), the randomization inference p-values are returned as `missing`, with a warning. This safeguard is to ensure that the randomization procedure only runs if it is possible to make a proper comparison between the actual $ATT$ values and the $ATT_{RI}$ values.
+It should also be noted that the randomization inference procedure will not run unless it is possible to calculate the long differences for each $(g,t)$ used in the computation of the actual ATT values for *every* region with at least one long difference, treated or not: under an alternative assignment any region can take the place of a treated region. If a region is not observed in one of the periods involved (which may occur in datasets with missing values or inconsistent time period coverage across regions), the randomization inference p-values are returned as `missing`, with a warning. This safeguard is to ensure that the randomization procedure only runs if it is possible to make a proper comparison between the actual $ATT$ values and the $ATT_{RI}$ values.
 
 ## Estimating Lambda
 

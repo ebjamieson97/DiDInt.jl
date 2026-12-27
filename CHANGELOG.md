@@ -65,7 +65,7 @@ results change. Staggered adoption results do not.
   the integration of Karim & Webb (2025, eqs. 46-47). Every other `ccc` option uses the
   first-stage estimates themselves, as the covariate term would be absorbed by the region
   and period effects.
-- Only the aggregate ATT is reported. There are no ATT(s,t)'s and no sub-aggregate ATTs:
+- Only the aggregate ATT is reported. There are no ATT(r,t)'s and no sub-aggregate ATTs:
   `agg` is ignored unless it is a policy aggregation, in which case the ATT of each policy
   comes from the same regression on that policy's treated regions and the control regions
   (and `combine_policies = true` pools them as before). `notyet` has no effect.
@@ -95,6 +95,14 @@ results change. Staggered adoption results do not.
 
 ### Bug fixes
 
+- A treatment time inside the last period no longer turns that whole period into a treated
+  one. One more period is added, with all observations from the treatment time on. Results
+  change only when the treatment time is later than the start of the last period.
+- `didint_plot()` now drops the observations of regions treated at or before the first date,
+  with a warning, as `didint()` does. They used to affect the covariate slopes.
+  `specs.always_treated` is removed.
+- The categories of a categorical covariate are now sorted. The default reference category is
+  the first in sorted order, and the estimates no longer depend on the order of the rows.
 - Edge case standard errors (`edgecase = true`) are now `missing`, as documented, whenever the
   estimated variance of one of the four first-stage estimates is zero, for example (without
   covariates) in a cell with a single observation or with an outcome that does not vary.
