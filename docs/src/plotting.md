@@ -277,8 +277,8 @@ covariate means.
 treated region's predicted outcome since the previous period (the `delta` column of
 `plot_data.integrated`) next to the average change of its control regions. If the two lines
 stay close to each other in the periods before the dashed line, integrated parallel trends
-is plausible for that region. In the period at the dashed line, the gap between them is the
-ATT that `didint()` estimates for that region's first treated period.
+is plausible for that region. Under staggered adoption, the gap between them in the period at
+the dashed line is the ATT that `didint()` estimates for that region's first treated period.
 
 ```@example plots
 figure = plot(plot_data; plot_type = "integrated")

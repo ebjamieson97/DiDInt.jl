@@ -704,6 +704,54 @@ end
     @test_throws "No treated regions were found" call(fill("", nrow(panel)))
 end
 
+@testset "Region names: categorical columns and spaces around the names" begin
+    panel = copy(INTEGRATION_PANEL)
+    call(data; kwargs...) = quiet_call(() -> didint("y", "region", "year", data; nperm = 5, seed = 1, covariates = "x1", kwargs...))
+    plotted(data; kwargs...) = quiet_call(() -> didint_plot("y", "region", "year", data; covariates = "x1", kwargs...))
+    panel.g = [get(INTEGRATION_COHORTS, r, 0) for r in panel.region]
+    listed = (treated_regions = INTEGRATION_TREATED, treatment_times = INPUT_TIMES)
+    reference, reference_plot = DataFrame(call(panel; listed...)), plotted(panel; listed...)
+
+    categorical_regions = transform(panel, :region => DiDInt.CategoricalArrays.categorical => :region)
+    spaces = copy(panel)
+    spaces.region = [isodd(i) ? r * " " : " " * r for (i, r) in enumerate(panel.region)]
+    before = copy(spaces.region)
+    for data in (categorical_regions, spaces), regions in (listed, (gvar = "g",))
+        @test isequal(DataFrame(call(data; regions...)), reference)
+        @test same_plot(plotted(data; regions...), reference_plot)
+    end
+    @test spaces.region == before    # the user's data are not changed
+    padded = merge(listed, (treated_regions = INTEGRATION_TREATED .* " ",))
+    @test isequal(DataFrame(call(panel; padded...)), reference)
+end
+
+@testset "Blank dates, freq_multiplier without freq, and the hint about start_date" begin
+    # Blank text in the time column is missing
+    panel = allowmissing(INTEGRATION_PANEL)
+    panel.text = allowmissing(string.(panel.year))
+    blank = copy(panel)
+    blank.text[1:3] .= ["", "  ", ""]
+    panel.text[1:3] .= missing
+    call(data; kwargs...) = didint("y", "region", "text", data; treated_regions = INTEGRATION_TREATED, treatment_times = string.(INPUT_TIMES),
+                                   date_format = "yyyy", nperm = 5, seed = 1, kwargs...)
+    @test_logs (:warn, r"blank text in the 'time' column") match_mode = :any call(blank)
+    @test isequal(DataFrame(quiet_call(() -> call(blank))), DataFrame(quiet_call(() -> call(panel))))
+
+    # freq_multiplier has no effect without freq
+    @test_logs (:warn, r"'freq_multiplier' is only used together with 'freq'") match_mode = :any call(panel; freq_multiplier = 2)
+    @test isequal(DataFrame(quiet_call(() -> call(panel; freq_multiplier = 2))), DataFrame(quiet_call(() -> call(panel))))
+
+    # Dates on 1 July with periods from 1 January on: the period before a treatment in May is empty
+    panel = copy(INTEGRATION_PANEL)
+    panel.date = Date.(panel.year, 7, 1)
+    dated(times; kwargs...) = didint("y", "region", "date", panel; treated_regions = ["s01", "s03"], treatment_times = times, nperm = 5, seed = 1, kwargs...)
+    may = [Date(2004, 5, 1), Date(2006, 5, 1)]
+    hint = r"counted from 'start_date' \(2001-01-01\), but the first date in the data used is 2001-07-01"
+    @test_throws hint quiet_call(() -> dated(may; start_date = 2001))
+    @test_logs (:warn, hint) match_mode = :any dated([may[1], Date(2006, 1, 1)]; start_date = 2001)
+    @test quiet_call(() -> dated(may; start_date = Date(2000, 7, 1))).agg.att == quiet_call(() -> dated(may)).agg.att
+end
+
 @testset "A blank region name is missing" begin
     panel = allowmissing(INTEGRATION_PANEL)
     blank, without = copy(panel), copy(panel)

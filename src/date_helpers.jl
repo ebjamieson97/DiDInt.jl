@@ -172,6 +172,20 @@ function period_grid(all_times, period, start_date, end_date)
     return dates, period_date
 end
 
+function start_date_hint(start_date, all_times, period_dates)
+
+    # What to add to a message about ATTs that cannot be computed when the reason can be that the
+    # periods, counted from `start_date`, do not line up with the dates in the data. A treatment
+    # time then can leave the period before it without data. Empty if they do line up (as they
+    # always do without a `start_date`).
+    first_date = first(all_times)
+    if start_date >= first_date || first_date in period_dates
+        return ""
+    end
+    return "\nThe periods are counted from 'start_date' ($start_date), but the first date in the data used is $first_date, " *
+           "which can leave a period without data. Try leaving out 'start_date', or set it to $first_date."
+end
+
 function warn_shared_treatment_period(data_copy, treated_regions, exact_treatment_times, treatment_times)
 
     # When two regions are treated at different times within one period, the observations from

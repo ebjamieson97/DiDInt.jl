@@ -210,6 +210,33 @@ function gvar_or_treatment_times(gvar, treatment_times, treated_regions, data, r
     end
 end
 
+function clean_region_names(regions)
+
+    # Region names without spaces before or after them, and categorical values as plain ones
+    if regions isa AbstractString
+        return String(strip(regions))
+    elseif !(regions isa AbstractVector)
+        return regions
+    end
+    if Base.nonmissingtype(eltype(regions)) <: CategoricalValue
+        regions = unwrap.(regions)
+    end
+    has_outer_spaces(r) = r isa AbstractString && !isempty(r) && (isspace(first(r)) || isspace(last(r)))
+    any(has_outer_spaces, regions) || return regions
+    return [r isa AbstractString ? String(strip(r)) : r for r in regions]
+end
+
+function clean_region_column(data, region)
+
+    # The data with clean names in the region column (the user's data are not changed)
+    region in names(data) || return data
+    cleaned = clean_region_names(data[!, region])
+    cleaned === data[!, region] && return data
+    data = DataFrame(data; copycols = false)
+    data[!, region] = cleaned
+    return data
+end
+
 function match_region_type(treated_regions, data, region)
 
     # Numeric treated regions as they are stored in the region column, so that the region 1
@@ -327,12 +354,12 @@ function drop_treated_regions_without_window(data_copy, treated_regions, treatme
 end
 
 function drop_unused_treated_regions(data_copy, treated_regions, treatment_times, match_to_these_dates, time_to_index,
-                                     use_pre_controls)
+                                     use_pre_controls; hint = "")
 
     # Under staggered adoption, drop the treated regions that enter no estimate: no ATT(r,t) can
     # be computed for them (for example because they are not observed in the period before their
     # treatment) and they are not a control for another cohort either. They are left out of the
-    # first stage and of the inference as well.
+    # first stage and of the inference as well. `hint` is added to the warning (see start_date_hint).
 
     # observed[i, p]: does region i have observations in period p?
     regions = unique(data_copy.region_71X9yTx)
@@ -364,7 +391,7 @@ function drop_unused_treated_regions(data_copy, treated_regions, treatment_times
     unused = Set(regions[(treated_from .> 0) .& .!has_att .& .!is_control])
     if !isempty(unused)
         keep = treated_regions .∉ Ref(unused)
-        @warn "No ATT can be computed for the following treated regions, because there are no observations of them (or of any control region) in the period before their treatment and in a period from their treatment on. They are left out of the analysis: $(join(treated_regions[.!keep], ", "))"
+        @warn "No ATT can be computed for the following treated regions, because there are no observations of them (or of any control region) in the period before their treatment and in a period from their treatment on. They are left out of the analysis: $(join(treated_regions[.!keep], ", "))$hint"
         data_copy = data_copy[data_copy.region_71X9yTx .∉ Ref(unused), :]
         treated_regions, treatment_times = treated_regions[keep], treatment_times[keep]
     end
@@ -394,6 +421,7 @@ function validate_data(data_copy, outcome, region, time, covariates, treatment_t
     data_copy = infinite_to_missing(data_copy, "outcome_71X9yTx", "'outcome'")
     data_copy = infinite_to_missing(data_copy, time, "'time'")
     data_copy = blank_to_missing(data_copy, region, "'region'")
+    data_copy = blank_to_missing(data_copy, time, "'time'")
 
     # Check that the specified covariates exist
     if !isnothing(covariates)
@@ -485,7 +513,7 @@ is_blank(x) = x isa Union{AbstractString, CategoricalValue{<:AbstractString}} &&
 
 function blank_to_missing(data_copy, column, label)
 
-    # Text that is empty or has only spaces is not a category or a region but missing, with a warning
+    # Text that is empty or has only spaces is not a category, a region or a date but missing, with a warning
     if any(is_blank, data_copy[!, column])
         @warn "Found blank text in the $label column. Treating it as missing."
         cleaned = copy(allowmissing(data_copy[!, column]))

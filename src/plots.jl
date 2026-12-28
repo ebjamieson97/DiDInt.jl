@@ -372,7 +372,9 @@ function apply_window(layout::PlotLayout, window)
     # the legend only explains marks that are still there
     vlines = layout.vlines[inside.(layout.vlines.x), :]
     legend_extras = filter(layout.legend_extras) do (kind, _)
-        kind == :no_interval ? any(ismissing, series.lower) : kind == :vline ? nrow(vlines) > 0 : true
+        kind == :band && return !all(ismissing, series.lower)
+        kind == :no_interval && return any(ismissing, series.lower)
+        return kind != :vline || nrow(vlines) > 0
     end
     return PlotLayout(layout.plot_type, layout.title, layout.subtitle, layout.xlabel, layout.ylabel, layout.legend_title,
                       layout.panels, series, vlines, xticks, legend_extras, layout.ncols)

@@ -207,6 +207,7 @@ in `treatment_times`, and so on. A single treatment time applies to every treate
 - `end_date::Union{AbstractString, Number, Date, Nothing} = nothing`
     Any data after this date is dropped, and serves as the end date for the period
     grid construction if activated.
+    A year stands for its first day: `end_date = 2002` drops the data after 1 January 2002.
 
 ## Inference
 - `nperm::Number = 999`
@@ -341,6 +342,9 @@ function didint(outcome::Union{AbstractString, Symbol},
     data_type_check(data)
     date_format = check_date_format(date_format)
     freq_multiplier = check_positive_integer(freq_multiplier, "freq_multiplier")
+    if isnothing(freq) && freq_multiplier != 1
+        @warn "'freq_multiplier' is only used together with 'freq'. It is ignored."
+    end
 
     # Let notyet override use_pre_controls
     use_pre_controls = isnothing(notyet) ? use_pre_controls : notyet
@@ -349,6 +353,10 @@ function didint(outcome::Union{AbstractString, Symbol},
     outcome, region, time, gvar = symbol_to_string(outcome, region, time, gvar)
     covariates = isnothing(covariates) ? covariates : string.(covariates)
     factor = isnothing(factor) ? factor : string.(factor)
+
+    # Region names without spaces around them
+    treated_regions = clean_region_names(treated_regions)
+    data = clean_region_column(data, region)
 
     # Treated regions and their treatment times, from gvar or from treated_regions and treatment_times
     treated_regions, treatment_times = gvar_or_treatment_times(gvar, treatment_times, treated_regions, data, region;
@@ -425,6 +433,9 @@ function didint(outcome::Union{AbstractString, Symbol},
         error("None of the treated regions has a treatment time within the data used (after its first date and no later than its last date).")
     end
 
+    # Added to the messages about ATTs that cannot be computed
+    hint = start_date_hint(start_date, all_times, match_to_these_dates)
+
     # Make sure control regions exist (among them the regions treated after the last date).
     # Not-yet-treated regions can only serve as controls when there are at least two treatment times.
     if isempty(setdiff(unique(data_copy.region_71X9yTx), treated_regions))
@@ -439,7 +450,7 @@ function didint(outcome::Union{AbstractString, Symbol},
     # observed before their treatment time
     if length(unique(treatment_times)) > 1
         data_copy, treated_regions, treatment_times = drop_unused_treated_regions(data_copy, treated_regions, treatment_times,
-                                                                                  match_to_these_dates, time_to_index, use_pre_controls)
+                                                                                  match_to_these_dates, time_to_index, use_pre_controls; hint = hint)
     end
 
     # Common adoption: every treated region is first treated in the same period. The second
@@ -525,7 +536,7 @@ function didint(outcome::Union{AbstractString, Symbol},
     # diff_df holds the long differences of the treated regions and of their controls;
     # ri_diff_df the extra ones that randomization inference needs
     diff_df, ri_diff_df = construct_diff_df(lambda_df, treated_regions, treatment_times, time_to_index, match_to_these_dates,
-                                             use_pre_controls, data_copy)
+                                             use_pre_controls, data_copy; hint = hint)
 
     # Randomization inference is only possible if every region has every long difference
     # and every treated region is observed in the period before its treatment
@@ -639,7 +650,7 @@ function long_difference_rows(region::AbstractString, t::AbstractVector, g1::Abs
 end
 
 function construct_diff_df(lambda_df, treated_regions, treatment_times, time_to_index, match_to_these_dates, use_pre_controls,
-                           data_copy; jackknife = false, without = nothing)
+                           data_copy; jackknife = false, without = nothing, hint = "")
 
     # Build the long differences behind every ATT(r,t). Returns
     #   diff_df     the long differences of the treated regions in their own cohort's cells
@@ -723,7 +734,7 @@ function construct_diff_df(lambda_df, treated_regions, treatment_times, time_to_
                         :treat => x -> any(x .== 1) && any(x .== 0)
                       )
         if nrow(diff_df) == 0 && !jackknife
-            error("Could not find a single pair of non-missing valued treated & untreated differences for the same (g,t) group.\nUnable to compute any ATTs.")
+            error("Could not find a single pair of non-missing valued treated & untreated differences for the same (g,t) group.\nUnable to compute any ATTs.$hint")
         end
         if !jackknife
             ri_diff_df = semijoin(ri_diff_df, diff_df, on=[:t, :g1])

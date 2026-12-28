@@ -153,6 +153,7 @@ in `treatment_times`, and so on.
 - `end_date::Union{AbstractString, Number, Date, Nothing} = nothing`
     Any data after this date is dropped, and serves as the end date for the period
     grid construction if activated.
+    A year stands for its first day: `end_date = 2002` drops the data after 1 January 2002.
 
 # Returns
 A [`DiDIntPlot`](@ref), which is drawn with `plot`. It has one table (a DataFrame) for each kind of plot data that
@@ -210,6 +211,9 @@ function didint_plot(
     data_type_check(data)
     date_format = check_date_format(date_format)
     freq_multiplier = check_positive_integer(freq_multiplier, "freq_multiplier")
+    if isnothing(freq) && freq_multiplier != 1
+        @warn "'freq_multiplier' is only used together with 'freq'. It is ignored."
+    end
 
     # The ccc options
     if !(ccc isa AbstractVector)
@@ -266,6 +270,10 @@ function didint_plot(
     covariates = isnothing(covariates) ? covariates : string.(covariates)
     factor = isnothing(factor) ? factor : string.(factor)
 
+    # Region names without spaces around them
+    treated_regions = clean_region_names(treated_regions)
+    data = clean_region_column(data, region)
+
     # Treated regions and their treatment times, from gvar or from treated_regions and treatment_times
     needs_treated_regions = plot_types != ["conditional"]
     treated_regions, treatment_times = gvar_or_treatment_times(gvar, treatment_times, treated_regions, data, region;
@@ -319,7 +327,8 @@ function didint_plot(
     # Leave out the treated regions that enter no estimate, as didint() does
     if has_treated_regions && length(unique(treatment_times)) > 1
         data_copy, treated_regions, treatment_times = drop_unused_treated_regions(data_copy, treated_regions, treatment_times,
-                                                                                  period_dates, time_to_index, notyet)
+                                                                                  period_dates, time_to_index, notyet;
+                                                                                  hint = start_date_hint(start_date, all_times, period_dates))
     end
     if has_treated_regions && length(unique(treatment_times)) == 1
         data_copy, treated_regions, treatment_times = drop_treated_regions_without_window(data_copy, treated_regions, treatment_times)

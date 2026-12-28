@@ -285,6 +285,9 @@ end
     one = DiDInt.plot_layout(x; plot_type = "event", treated_regions = "s05", window = (-2, 1))
     @test sort(unique(one.series.x)) == -2:1 && all(ismissing, one.series.lower)
     @test first.(DiDInt.plot_layout(x; plot_type = "event", window = (-1, 1)).legend_extras) == [:band]
+    few = DiDInt.plot_layout(x; plot_type = "event", groupmin = 5)
+    bare = [t for t in unique(few.series.x) if all(ismissing, few.series.lower[few.series.x .== t])]
+    @test first.(DiDInt.plot_layout(x; plot_type = "event", groupmin = 5, window = (minimum(bare), minimum(bare))).legend_extras) == [:no_interval]
 
     # What cannot be drawn
     @test_throws r"'plot_type' must be" DiDInt.plot_layout(x; plot_type = "trends")
