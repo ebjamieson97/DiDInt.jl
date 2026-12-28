@@ -32,3 +32,7 @@ docs/src/changelog.md
 /didint-python/
 /didint-r/
 /didint-stata/
+
+# Clones of the undid packages (R and Stata), which have their own repositories
+/undidR/
+/undid/
