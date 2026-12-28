@@ -100,7 +100,7 @@ results change. Staggered adoption results do not.
   Strings and categorical arrays are still categorical without it.
 - `ref` also takes numbers, e.g. `ref = Dict("education" => 2)`.
 - Blank text in a covariate is now treated as missing, with a warning. It used to be a
-  category.
+  category. So is a blank region name, which used to be a region.
 - A categorical covariate with a single category is now left out, with a warning. It used to
   be an error.
 
@@ -159,6 +159,22 @@ results change. Staggered adoption results do not.
   (1 and 1.0), and a few error messages are clearer.
 - A `freq` that leaves a single period between the start and end dates, and data with a single
   date, now give a clear error message in `didint()` and `didint_plot()`.
+- A covariate named `outcome` gave wrong estimates under every `ccc` option except `"int"`, and
+  a covariate named `y` was an error. The names clashed with those of internal columns.
+- When every date in the data is the last day of a month and the period is a number of months or
+  years, the periods now also start on last days of months. Quarters from 30 June on used to
+  become 30 September, 30 December and 30 March, so that 31 December fell in the wrong quarter
+  and the estimates could be wrong.
+- There is now a warning when two regions are treated at different times within one period:
+  some observations of the region treated later then count as treated too early, which can bias
+  the estimates.
+- A treated region that is never observed before its treatment time, or never from it on, is now
+  left out with a warning. It used to be an error.
+- `didint_plot()` now uses a `ccc` option that is given twice only once. Each region was counted
+  twice in the event study, which made its standard errors too small.
+- Dates in the format `"yyyym00"` can now have months with one digit and with two digits in the
+  same column, and date strings read by CSV.jl no longer give an error. A covariate that is
+  listed twice is used once.
 
 ## 0.11.0
 

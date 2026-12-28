@@ -457,7 +457,10 @@ function event_layout(plot::DiDIntPlot, treated, ccc, weights, groupmin)
 
     # The legend explains the band and, if some estimates have no interval, their marker
     level = 100 * specs.ci
-    legend_extras = [:band => string(isinteger(level) ? Int(level) : level, "% confidence interval")]
+    legend_extras = Pair{Symbol, String}[]
+    if !all(ismissing, series.lower)
+        push!(legend_extras, :band => string(isinteger(level) ? Int(level) : level, "% confidence interval"))
+    end
     if any(ismissing, series.lower)
         push!(legend_extras, :no_interval => "No interval (fewer than $(max(groupmin, 2)) treated regions)")
     end

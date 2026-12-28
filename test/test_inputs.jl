@@ -527,7 +527,9 @@ end
     plotted(; kwargs...) = quiet_call(() -> didint_plot("y", "region", "year", panel; treated_regions = INTEGRATION_TREATED,
                                                         treatment_times = INPUT_TIMES, kwargs...))
     @test isequal(plotted(covariates = "code", factor = "code").integrated2, plotted(covariates = "letter").integrated2)
-    @test_throws "'factor' contains 'cod', which is not one of the 'covariates'" input_didint(panel; covariates = "code", factor = "cod")
+    @test_logs (:warn, r"'factor' contains 'cod', which is not one of the 'covariates'. It is ignored") match_mode = :any didint("y", "region", "year", panel;
+        treated_regions = INTEGRATION_TREATED, treatment_times = INPUT_TIMES, covariates = "code", factor = "cod", nperm = 5)
+    @test isequal(input_didint(panel; covariates = "code", factor = "cod"), input_didint(panel; covariates = "code"))
     @test_throws "Reference category '7' not found" input_didint(panel; covariates = "code", factor = "code", ref = Dict("code" => 7))
 
     # The levels of a categorical array decide the order
@@ -573,4 +575,133 @@ end
     # A small but genuine variance still counts
     data.y[(data.region .== "B") .& (data.year .== 2000)] = 1 .+ 1e-6 .* [1, 2, 0, 4, 1, 3]
     @test run(data, "region") > 0
+end
+
+@testset "Covariates with the names of internal columns, and repeated names" begin
+    panel = copy(INTEGRATION_PANEL)
+    for name in ["outcome", "demeaned_outcome", "date", "outcome_mean", "lambda", "n", "slope"]
+        panel[!, name] = panel.x1
+    end
+    renamed = rename(select(panel, [:region, :year, :y, :x1]), :y => :response, :x1 => :y)
+    call(data, outcome, covariates, ccc; kwargs...) = quiet_call(() -> didint(outcome, "region", "year", data; treated_regions = INTEGRATION_TREATED,
+        treatment_times = INPUT_TIMES, covariates = covariates, ccc = ccc, nperm = 5, seed = 1, kwargs...))
+    for ccc in ["hom", "time", "region", "add", "int"]
+        expected = DataFrame(call(panel, "y", "x1", ccc))
+        for name in ["outcome", "demeaned_outcome", "date", "outcome_mean", "lambda", "n", "slope"]
+            @test isequal(DataFrame(call(panel, "y", name, ccc)), expected)
+        end
+        @test isequal(DataFrame(call(renamed, "response", "y", ccc)), expected)
+        twice = call(panel, "y", ["x1", "x1"], ccc)
+        @test isequal(DataFrame(twice), expected) && twice.specs.covariates == ["x1"]
+    end
+    lambdas(name) = quiet_call(() -> didint_plot("y", "region", "year", panel; treated_regions = INTEGRATION_TREATED,
+                                                 treatment_times = INPUT_TIMES, covariates = name, plot_type = "conditional")).conditional
+    @test isequal(lambdas("outcome"), lambdas("x1"))
+end
+
+@testset "A ccc option given twice is used once" begin
+    plotted(ccc) = quiet_call(() -> didint_plot("y", "region", "year", INTEGRATION_PANEL; treated_regions = INTEGRATION_TREATED,
+                                                treatment_times = INPUT_TIMES, covariates = "x1", ccc = ccc))
+    @test same_plot(plotted(["hom", "HOM", "int", "hom"]), plotted(["hom", "int"]))
+    @test same_plot(plotted(["all", "all"]), plotted("all"))
+end
+
+@testset "Date strings: other string types, and months with one or two digits" begin
+    panel = copy(INTEGRATION_PANEL)
+    call(data, times; kwargs...) = quiet_call(() -> didint("y", "region", "when", data; treated_regions = INTEGRATION_TREATED,
+                                                           treatment_times = times, nperm = 5, seed = 1, kwargs...))
+    # A string type other than String, as CSV.jl uses for short strings
+    dates = ["01/01/$year" for year in panel.year]
+    panel.when = dates
+    expected = DataFrame(call(panel, ["01/01/$t" for t in INPUT_TIMES]; date_format = "dd/mm/yyyy"))
+    panel.when = [SubString(date) for date in dates]
+    @test isequal(DataFrame(call(panel, [SubString("01/01/$t") for t in INPUT_TIMES]; date_format = "dd/mm/yyyy")), expected)
+
+    # Years as the months from August 2001 on: 2001m8, 2001m9, 2001m10, ...
+    month(year) = Date(2001, 8, 1) + Month(year - 2001)
+    text(year) = "$(Dates.year(month(year)))m$(Dates.month(month(year)))"
+    panel.when = month.(panel.year)
+    expected = call(panel, month.(INPUT_TIMES))
+    panel.when = text.(panel.year)
+    @test length(unique(length.(panel.when))) == 2
+    result = call(panel, text.(INPUT_TIMES); date_format = "yyyym00")
+    @test isequal(result.agg, expected.agg) && result.sub.att == expected.sub.att
+    panel.when[1] = "2001"
+    @test_throws "every date must look like 2001m9 or 2001m12, but found 2001 in the 'time' column" call(panel, text.(INPUT_TIMES); date_format = "yyyym00")
+end
+
+@testset "Month-end dates give periods that end with the month" begin
+    panel = copy(INTEGRATION_PANEL)
+    for (first_month, step) in [(Date(2001, 6, 1), 3), (Date(2001, 2, 1), 1), (Date(2001, 4, 1), 1), (Date(2001, 2, 1), 12), (Date(2000, 11, 1), 6)]
+        starts(year) = first_month + Month(step * (year - 2001))
+        ends(year) = lastdayofmonth(starts(year))
+        for (freq, freq_multiplier) in [(nothing, 1), ("month", step)], use in [identity, date -> date - Day(9)]
+            call(date, use) = quiet_call(() -> didint("y", "region", "when", transform(panel, :year => ByRow(date) => :when);
+                treated_regions = INTEGRATION_TREATED, treatment_times = use.(date.(INPUT_TIMES)), covariates = "x1", freq = freq,
+                freq_multiplier = freq_multiplier, agg = "rgt", nperm = 5, seed = 1))
+            by_start, by_end = call(starts, identity), call(ends, use)
+            @test isequal(by_end.agg, by_start.agg)
+            @test isequal(by_end.sub.att, by_start.sub.att)
+            @test by_end.specs.period == by_start.specs.period || isnothing(freq)
+        end
+        # The period dates are the dates in the data
+        plotted = quiet_call(() -> didint_plot("y", "region", "when", transform(panel, :year => ByRow(ends) => :when);
+            treated_regions = INTEGRATION_TREATED, treatment_times = ends.(INPUT_TIMES), freq = "month", freq_multiplier = step, plot_type = "conditional"))
+        @test sort(unique(plotted.conditional.time)) == sort(unique(Dates.format.(ends.(panel.year), "yyyy/mm/dd")))
+    end
+    # Other dates keep the day of the first date
+    grid, _ = DiDInt.period_grid([Date(2001, 6, 30), Date(2001, 7, 30)], Month(1), Date(2001, 6, 30), Date(2001, 8, 31))
+    @test grid == [Date(2001, 6, 30), Date(2001, 7, 30), Date(2001, 8, 30)]
+end
+
+@testset "Two treatment times within one period" begin
+    monthly = DataFrame([(region = r, date = date) for r in ["a", "b", "c", "d"] for date in Date(2001, 1, 1):Month(1):Date(2008, 12, 1) for _ in 1:2])
+    monthly.y = [sin(i) for i in 1:nrow(monthly)]
+    call(times; freq = "year", regions = ["a", "b"]) = didint("y", "region", "date", monthly; treated_regions = regions, treatment_times = times, freq = freq, nperm = 5)
+    shared = r"THE ESTIMATES MAY BE BIASED: .* count as treated: b\. Use a shorter"
+    @test_logs (:warn, shared) match_mode = :any call([Date(2004, 3, 1), Date(2004, 10, 1)])
+    @test_logs (:warn, shared) match_mode = :any call([Date(2008, 3, 1), Date(2008, 10, 1)])
+    @test_logs (:warn, shared) match_mode = :any didint_plot("y", "region", "date", monthly; treated_regions = ["a", "b"],
+                                                             treatment_times = [Date(2004, 3, 1), Date(2004, 10, 1)], freq = "year")
+    function warned(args...; kwargs...)
+        logs, _ = Test.collect_test_logs(() -> call(args...; kwargs...))
+        return any(log -> occursin("MAY BE BIASED", string(log.message)), logs)
+    end
+    @test !warned([Date(2004, 3, 1), Date(2004, 10, 1)]; freq = "month")
+    @test !warned([Date(2004, 3, 1), Date(2004, 3, 1)])
+    @test !warned([Date(2004, 3, 1), Date(2005, 10, 1)])
+end
+
+@testset "Treated regions not observed before, or from, their treatment time" begin
+    panel = copy(INTEGRATION_PANEL)
+    first_region, first_time = INTEGRATION_TREATED[1], INPUT_TIMES[1]
+    others = INTEGRATION_TREATED[2:end]
+    for keep in [>=(first_time), <(first_time)]
+        partial = filter(row -> row.region != first_region || keep(row.year), panel)
+        without = filter(row -> row.region != first_region, panel)
+        call(data, regions, times) = didint("y", "region", "year", data; treated_regions = regions, treatment_times = times, nperm = 5, seed = 1, ccc = "hom", covariates = "x1")
+        # Staggered adoption
+        @test_logs (:warn, Regex("No ATT can be computed .* left out of the analysis: $first_region")) match_mode = :any call(partial, INTEGRATION_TREATED, INPUT_TIMES)
+        @test isequal(DataFrame(quiet_call(() -> call(partial, INTEGRATION_TREATED, INPUT_TIMES))), DataFrame(quiet_call(() -> call(without, others, INPUT_TIMES[2:end]))))
+        # Common adoption
+        @test_logs (:warn, Regex("not observed both before and from their treatment time.* left out of the analysis: $first_region")) match_mode = :any call(partial, INTEGRATION_TREATED, first_time)
+        @test isequal(DataFrame(quiet_call(() -> call(partial, INTEGRATION_TREATED, first_time))), DataFrame(quiet_call(() -> call(without, others, first_time))))
+        @test_throws "None of the treated regions is observed both before and from its treatment time" quiet_call(() -> call(partial, [first_region], [first_time]))
+        plotted(data, regions) = quiet_call(() -> didint_plot("y", "region", "year", data; treated_regions = regions, treatment_times = first_time, ccc = "hom", covariates = "x1"))
+        @test same_plot(plotted(partial, INTEGRATION_TREATED), plotted(without, others))
+    end
+end
+
+@testset "A blank region name is missing" begin
+    panel = allowmissing(INTEGRATION_PANEL)
+    blank, without = copy(panel), copy(panel)
+    rows = findall(isequal("s01"), panel.region)[1:7]
+    blank.region[rows] .= ["", " ", "", "", "", "", ""]
+    without.region[rows] .= missing
+    call(data; kwargs...) = didint("y", "region", "year", data; treated_regions = INTEGRATION_TREATED, treatment_times = INPUT_TIMES, nperm = 5, seed = 1, kwargs...)
+    @test_logs (:warn, r"blank text in the 'region' column") (:warn, r"missing values in the 'region' column") match_mode = :any call(blank)
+    @test isequal(DataFrame(quiet_call(() -> call(blank))), DataFrame(quiet_call(() -> call(without))))
+    @test blank.region[rows[1]] == ""    # the user's data are not changed
+    blank.g = [r in ("", " ") ? 2004 : get(INTEGRATION_COHORTS, r, 0) for r in blank.region]
+    @test quiet_call(() -> didint("y", "region", "year", blank; gvar = "g", nperm = 5, seed = 1)).agg.att ≈ quiet_call(() -> call(without)).agg.att
 end

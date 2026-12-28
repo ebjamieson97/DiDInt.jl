@@ -215,7 +215,7 @@ function didint_plot(
     if !(ccc isa AbstractVector)
         ccc = [ccc]
     end
-    ccc = replace.(lowercase.(ccc), r"\s" => "")
+    ccc = unique(replace.(lowercase.(ccc), r"\s" => ""))
     ccc_options = ["hom", "time", "region", "int", "add", "none"]
     if ccc == ["all"]
         ccc = ccc_options
@@ -320,6 +320,12 @@ function didint_plot(
     if has_treated_regions && length(unique(treatment_times)) > 1
         data_copy, treated_regions, treatment_times = drop_unused_treated_regions(data_copy, treated_regions, treatment_times,
                                                                                   period_dates, time_to_index, notyet)
+    end
+    if has_treated_regions && length(unique(treatment_times)) == 1
+        data_copy, treated_regions, treatment_times = drop_treated_regions_without_window(data_copy, treated_regions, treatment_times)
+        if needs_treated_regions && isempty(treated_regions)
+            error("None of the treated regions is observed both before and from its treatment time.")
+        end
     end
 
     # Under common adoption (every treated region first treated in the same period) didint()

@@ -435,9 +435,8 @@ function didint(outcome::Union{AbstractString, Symbol},
         end
     end
 
-    # Check that each treated region has data before and from its treatment time, and leave out
-    # those that enter no estimate
-    check_treatment_windows(treated_regions, treatment_times, data_copy)
+    # Leave out the treated regions that enter no estimate, for example because they are not
+    # observed before their treatment time
     if length(unique(treatment_times)) > 1
         data_copy, treated_regions, treatment_times = drop_unused_treated_regions(data_copy, treated_regions, treatment_times,
                                                                                   match_to_these_dates, time_to_index, use_pre_controls)
@@ -448,6 +447,10 @@ function didint(outcome::Union{AbstractString, Symbol},
     # policy aggregation; there are no sub-aggregates and no not-yet-treated regions.
     common_adoption = length(unique(treatment_times)) == 1
     if common_adoption
+        data_copy, treated_regions, treatment_times = drop_treated_regions_without_window(data_copy, treated_regions, treatment_times)
+        if isempty(treated_regions)
+            error("None of the treated regions is observed both before and from its treatment time.")
+        end
         agg = is_policy_agg(agg) ? "policy" : "none"
         use_pre_controls = false
     end

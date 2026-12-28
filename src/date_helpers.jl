@@ -104,7 +104,7 @@ function perform_date_matching(data_copy, all_times, freq, freq_multiplier, star
     if !isnothing(freq)
         max_dist = Dates.value(maximum(diff(all_times)))
         period = parse_freq(string(freq_multiplier)*" "*freq)
-        match_to_these_dates = collect(start_date:period:end_date)
+        match_to_these_dates, period_date = period_grid(all_times, period, start_date, end_date)
         if length(match_to_these_dates) < 2
             error("With a period length of $period there is only one period between $start_date and $end_date.")
         end
@@ -115,7 +115,7 @@ function perform_date_matching(data_copy, all_times, freq, freq_multiplier, star
         end
     else
         period = get_max_period(all_times)
-        match_to_these_dates = collect(start_date:period:end_date)
+        match_to_these_dates, period_date = period_grid(all_times, period, start_date, end_date)
     end 
     
     # Treatment times outside the sample
@@ -138,7 +138,7 @@ function perform_date_matching(data_copy, all_times, freq, freq_multiplier, star
     # period is added after it, which takes the observations from the treatment time on, as the
     # next period does when a treatment time falls inside an earlier period (see match_date).
     if any(treatment_times[in_sample] .> last(match_to_these_dates))
-        push!(match_to_these_dates, start_date + length(match_to_these_dates) * period)
+        push!(match_to_these_dates, period_date(length(match_to_these_dates)))
     end
 
     # Match each distinct date once, then every observation through the lookup
@@ -146,10 +146,47 @@ function perform_date_matching(data_copy, all_times, freq, freq_multiplier, star
     data_copy.date_71X9yTx = data_copy.time_71X9yTx
     data_copy.time_71X9yTx = [matched_date[t] for t in data_copy.time_71X9yTx]
     treated_regions = isnothing(treated_regions) ? nothing : treated_regions[in_sample]
-    treatment_times = [match_treatment_time(t, match_to_these_dates) for t in treatment_times[in_sample]]
+    exact_treatment_times = treatment_times[in_sample]
+    treatment_times = [match_treatment_time(t, match_to_these_dates) for t in exact_treatment_times]
+    isnothing(treated_regions) || warn_shared_treatment_period(data_copy, treated_regions, exact_treatment_times, treatment_times)
     time_to_index = Dict(time => idx for (idx, time) in enumerate(match_to_these_dates))
     
     return data_copy, treatment_times, treated_regions, match_to_these_dates, time_to_index, period
+end
+
+function period_grid(all_times, period, start_date, end_date)
+
+    # The period dates from start_date to end_date, and the function that gives the date of
+    # period i (from 0). When every date in the data is the last day of a month and the period
+    # is made of months or years, the period dates are last days of months too: 30 June plus
+    # six months is 30 December, which would leave 31 December to the next period.
+    if period isa Union{Month, Year} && all(t -> t == lastdayofmonth(t), all_times)
+        period_date = i -> lastdayofmonth(firstdayofmonth(start_date) + i * period)
+    else
+        period_date = i -> start_date + i * period
+    end
+    dates = Date[]
+    while period_date(length(dates)) <= end_date
+        push!(dates, period_date(length(dates)))
+    end
+    return dates, period_date
+end
+
+function warn_shared_treatment_period(data_copy, treated_regions, exact_treatment_times, treatment_times)
+
+    # When two regions are treated at different times within one period, the observations from
+    # the earlier of the two times on belong to the next period (see match_date). Those of the
+    # region treated later then count as treated from before its own treatment time.
+    affected = filter(eachindex(treated_regions)) do i
+        exact, matched = exact_treatment_times[i], treatment_times[i]
+        any(exact_treatment_times[treatment_times .== matched] .< exact) || return false
+        rows = isequal.(data_copy.region_71X9yTx, treated_regions[i])
+        return any((data_copy.date_71X9yTx[rows] .< exact) .& (data_copy.time_71X9yTx[rows] .>= matched))
+    end
+    if !isempty(affected)
+        regions = join(treated_regions[affected], ", ")
+        @warn "THE ESTIMATES MAY BE BIASED: the following regions are treated later than another region within the same period, so some of their observations from before their treatment count as treated: $regions. Use a shorter period length ('freq') that keeps these treatment times apart."
+    end
 end
 
 function parse_freq(period_str::AbstractString)

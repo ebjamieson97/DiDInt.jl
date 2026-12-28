@@ -271,7 +271,7 @@ function cell_lambdas_fwl!(fit::CovariateFit, data, ccc, covariates_to_include, 
     demeaned_covs = demeaned_name.(covariates_to_include)
     cell_means = combine(groupby(data, CELL_COLUMNS),
                          :time_dmG5fpM => first => :date,
-                         :outcome_71X9yTx => (y -> mean(y)) => :cell_mean_y,
+                         :outcome_71X9yTx => (y -> mean(y)) => :outcome_mean_71X9yTx,
                          [Symbol(cov) => (x -> mean(skipmissing(x))) => Symbol("cell_mean_" * cov) for cov in covariates_to_include]...)
 
     # Slopes of one slope block ("hom", "region", "time"), from the regression of the demeaned
@@ -282,7 +282,7 @@ function cell_lambdas_fwl!(fit::CovariateFit, data, ccc, covariates_to_include, 
         slopes = zeros(length(covariates_to_include))
         block_kept = kept[slope_block(ccc, df.region_71X9yTx[1], df.time_71X9yTx[1])]
         if !isempty(block_kept)
-            slopes[block_kept] = qr(Matrix{Float64}(df[:, demeaned_covs[block_kept]])) \ df.outcome_demeaned_71X9yTx
+            slopes[block_kept] = qr(Matrix{Float64}(df[:, demeaned_covs[block_kept]])) \ df.demeaned_outcome_71X9yTx
         end
         return slopes
     end
@@ -309,7 +309,7 @@ function cell_lambdas_fwl!(fit::CovariateFit, data, ccc, covariates_to_include, 
     for (i, row) in enumerate(eachrow(cell_means))
         xmeans = Float64[row[Symbol("cell_mean_" * cov)] for cov in covariates_to_include]
         slopes = cell_slopes(row.region_71X9yTx, row.time_71X9yTx)
-        lambdas[i] = foldl((lambda, gamma) -> lambda - dot(gamma, xmeans), slopes; init = row.cell_mean_y)
+        lambdas[i] = foldl((lambda, gamma) -> lambda - dot(gamma, xmeans), slopes; init = row.outcome_mean_71X9yTx)
         fit.slopes[(row.region_71X9yTx, row.date)] = length(slopes) == 1 ? slopes[1] : slopes[1] .+ slopes[2]
     end
     lambda_df = select(cell_means, CELL_COLUMNS)
@@ -382,7 +382,7 @@ function estimate_additive_slopes(demeaned, demeaned_covs; null_space = true)
         column_norms = [norm(view(nonzeros(Z), nzrange(Z, j))) for j in 1:n_columns]
         column_scale = [column_norm > 0 ? 1 / column_norm : 1.0 for column_norm in column_norms]
         Zqr = qr(Z * Diagonal(column_scale); tol = COLLINEARITY_RTOL)
-        gamma = column_scale .* (Zqr \ Float64.(demeaned.outcome_demeaned_71X9yTx))
+        gamma = column_scale .* (Zqr \ Float64.(demeaned.demeaned_outcome_71X9yTx))
         rank_found = rank(Zqr)
         # The split between regions and periods costs one rank per covariate and per connected
         # component of the graph that links each region to the periods it is observed in (one
@@ -394,7 +394,7 @@ function estimate_additive_slopes(demeaned, demeaned_covs; null_space = true)
         deficient = rank_found < ncovs * (length(regions) + length(times) - components)
         directions = null_space && !deficient ? sparse_qr_null_space(Zqr, n_columns) : zeros(n_columns, 0)
         if deficient
-            gamma, directions, rank_found = take_columns_in_order(Zqr, Float64.(demeaned.outcome_demeaned_71X9yTx), n_columns)
+            gamma, directions, rank_found = take_columns_in_order(Zqr, Float64.(demeaned.demeaned_outcome_71X9yTx), n_columns)
             gamma = column_scale .* gamma
         end
         directions = column_scale .* directions
@@ -523,12 +523,13 @@ const COLLINEARITY_RTOL = 1e-7
 const EXACT_FIT_RTOL = 1e-11
 
 # Name of the column that holds a covariate demeaned within cells (the suffix keeps it from
-# clashing with a column of the user's data)
+# clashing with a column of the user's data). The outcome's column, demeaned_outcome_71X9yTx,
+# is named differently, so that a covariate called "outcome" cannot clash with it.
 demeaned_name(covariate) = covariate * "_demeaned_71X9yTx"
 
 function with_demeaned_columns(data, covariates)
 
-    # `data` with two kinds of added columns: the outcome demeaned within cells (outcome_demeaned_71X9yTx)
+    # `data` with two kinds of added columns: the outcome demeaned within cells (demeaned_outcome_71X9yTx)
     # and every covariate demeaned within cells (named by demeaned_name). The existing columns
     # are shared with `data`, not copied.
     # A covariate that does not vary within a cell (for example one measured at the region-period
@@ -546,7 +547,7 @@ function with_demeaned_columns(data, covariates)
         return demeaned
     end
     demeaned_data = copy(data, copycols = false)
-    demeaned_data.outcome_demeaned_71X9yTx = demean(data.outcome_71X9yTx, false)
+    demeaned_data.demeaned_outcome_71X9yTx = demean(data.outcome_71X9yTx, false)
     for cov in covariates
         demeaned_data[!, demeaned_name(cov)] = demean(data[!, cov], true)
     end

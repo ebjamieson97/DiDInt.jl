@@ -368,7 +368,7 @@ Users can manually specify the period length using the `freq` and `freq_multipli
 - `freq = "month"` and `freq_multiplier = 3` creates quarterly periods
 - `freq = "week"` and `freq_multiplier = 2` creates bi-weekly periods
 
-The period grid is constructed starting from `start_date` and ending at `end_date`, creating evenly-spaced periods of the specified length. If the `start_date` and `end_date` arguments were not specified, then the earliest and latest dates in the data are used as the `start_date` and `end_date`, respectively. If `start_date` and `end_date` were specified, then any data falling outside the `start_date` to `end_date` range is dropped from the analysis.
+The period grid is constructed starting from `start_date` and ending at `end_date`, creating evenly-spaced periods of the specified length. If the `start_date` and `end_date` arguments were not specified, then the earliest and latest dates in the data are used as the `start_date` and `end_date`, respectively. If `start_date` and `end_date` were specified, then any data falling outside the `start_date` to `end_date` range is dropped from the analysis. If every date in the data is the last day of a month and the period is a number of months or years, the grid dates are last days of months as well.
 
 ### Date Matching Procedure
 
@@ -383,6 +383,8 @@ Once the period grid is established, each observation in the data is matched to 
    This adjustment ensures that observations are not incorrectly assigned to pre-treatment periods when they occur after treatment begins within that period.
 3. Treatment time matching: Treatment times themselves are matched to the first grid period date that is greater than or equal to the treatment time, ensuring treatments are associated with the correct period on the grid. If a treatment time is later than the last grid date, one more period is added to the grid, and all observations at or after that treatment time are matched to it.
 
+If two regions are treated at different times within one period, rule 2 uses the earlier of the two treatment times. Some observations of the region treated later then count as treated before its treatment, which can bias the estimates. **DiDInt.jl** gives a warning; use a shorter period length to avoid this.
+
 ### Treatment Times Outside the Data
 
 A treated region is part of the analysis as a treated region only if its treatment time falls within the data used, that is, after the first date and no later than the last date (after any restriction through `start_date` and `end_date`). Otherwise, with a warning:
@@ -390,7 +392,7 @@ A treated region is part of the analysis as a treated region only if its treatme
 - A region treated at or before the first date is treated throughout the data. It has no pre-treatment period, so no ATT can be computed for it, and it is not a valid control either. Its observations are dropped.
 - A region treated after the last date is untreated throughout the data, and is used as a control like a never-treated region (whatever the value of `notyet`).
 
-Under staggered adoption, a treated region for which no ATT can be computed (for example because it is not observed in the period before its treatment) and that is not a control for another cohort is left out of the analysis entirely, with a warning. Listed treated regions that are not in the data are ignored, also with a warning.
+Under staggered adoption, a treated region for which no ATT can be computed (for example because it is not observed in the period before its treatment) and that is not a control for another cohort is left out of the analysis entirely, with a warning. Under common adoption, so is a treated region that is not observed both before and from its treatment time. Listed treated regions that are not in the data are ignored, also with a warning.
 
 Each treated region can only have one treatment time: listing a region twice, or a `gvar` column that takes more than one value within a region, is an error.
 

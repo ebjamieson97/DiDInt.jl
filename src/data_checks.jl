@@ -154,7 +154,7 @@ function start_end_date_checks(date_value, date_name, date_format)
             error("If '$date_name' is a number it must be 4 digits long.")
         end
         return Date(date_value)
-    elseif date_value isa String
+    elseif date_value isa AbstractString
         if isnothing(date_format)
             error("If '$date_name' is entered as a string, please specify 'date_format'.")
         end
@@ -197,7 +197,7 @@ function gvar_or_treatment_times(gvar, treatment_times, treated_regions, data, r
         if any(infinite)
             @warn "Found infinite values in the 'gvar' column. They are treated as missing: those regions count as never treated."
         end
-        mask = .!is_missing_value.(data[!, region]) .&& .!is_missing_value.(data[!, gvar]) .&& .!infinite .&&
+        mask = .!is_missing_value.(data[!, region]) .&& .!is_blank.(data[!, region]) .&& .!is_missing_value.(data[!, gvar]) .&& .!infinite .&&
                .!in.(data[!, gvar], Ref((0, "0", "0.0")))
         filtered = unique(data[mask, [region, gvar]])
         if nrow(filtered) == 0
@@ -309,21 +309,21 @@ function validate_treated_regions(treated_regions, treatment_times, data_copy)
     return treated_regions, treatment_times
 end
 
-function check_treatment_windows(treated_regions, treatment_times, data_copy)
+function drop_treated_regions_without_window(data_copy, treated_regions, treatment_times)
 
-    # Every treated region needs an observation before its treatment time (for the base period)
-    # and one at or after it
-    for (r, treat_time) in zip(treated_regions, treatment_times)
-        region_dates = data_copy[data_copy.region_71X9yTx .== r, :time_71X9yTx]
-        earliest = minimum(region_dates)
-        latest = maximum(region_dates)
-        if !(earliest < treat_time)
-            error("For region $r, the earliest date for which there is non-missing value ($earliest) is not strictly less than the treatment time ($treat_time).")
-        end
-        if !(treat_time <= latest)
-            error("For region $r, the treatment time ($treat_time) is greater than the last date ($latest) for which there is a non-missing observation.")
-        end
+    # Under common adoption, drop the treated regions that are not observed both before their
+    # treatment time and from it on: they say nothing about the change at treatment
+    keep = map(zip(treated_regions, treatment_times)) do (r, treat_time)
+        first_period, last_period = extrema(data_copy[data_copy.region_71X9yTx .== r, :time_71X9yTx])
+        first_period < treat_time <= last_period
     end
+    if !all(keep)
+        dropped = treated_regions[.!keep]
+        @warn "The following treated regions are not observed both before and from their treatment time. They are left out of the analysis: $(join(dropped, ", "))"
+        data_copy = data_copy[data_copy.region_71X9yTx .∉ Ref(Set(dropped)), :]
+        treated_regions, treatment_times = treated_regions[keep], treatment_times[keep]
+    end
+    return data_copy, treated_regions, treatment_times
 end
 
 function drop_unused_treated_regions(data_copy, treated_regions, treatment_times, match_to_these_dates, time_to_index,
@@ -393,12 +393,14 @@ function validate_data(data_copy, outcome, region, time, covariates, treatment_t
     data_copy.outcome_71X9yTx = data_copy[!, outcome]
     data_copy = infinite_to_missing(data_copy, "outcome_71X9yTx", "'outcome'")
     data_copy = infinite_to_missing(data_copy, time, "'time'")
+    data_copy = blank_to_missing(data_copy, region, "'region'")
 
     # Check that the specified covariates exist
     if !isnothing(covariates)
         if isa(covariates, AbstractString)
             covariates = [covariates]
         end
+        covariates = unique(covariates)
         missing_cov = [col for col in covariates if !(col in names(data_copy))]
         if !isempty(missing_cov)
             error("The following covariates could not be found in the data $(join(missing_cov, ", "))")
@@ -483,7 +485,7 @@ is_blank(x) = x isa Union{AbstractString, CategoricalValue{<:AbstractString}} &&
 
 function blank_to_missing(data_copy, column, label)
 
-    # Text that is empty or has only spaces is not a category but missing, with a warning
+    # Text that is empty or has only spaces is not a category or a region but missing, with a warning
     if any(is_blank, data_copy[!, column])
         @warn "Found blank text in the $label column. Treating it as missing."
         cleaned = copy(allowmissing(data_copy[!, column]))
@@ -559,7 +561,7 @@ end
 # Section 4: Dates                                                                        #
 ###########################################################################################
 
-function get_sep_info(date::String)
+function get_sep_info(date::AbstractString)
 
     # Positions and types of the separators (/ or -) in a date string
     sep_positions = findall(c -> c in ['/', '-'], date)
@@ -588,6 +590,15 @@ function check_date_strings(dates, name)
     end
 end
 
+function check_year_month_strings(dates, name)
+
+    # Dates in the format "yyyym00" have one or two digits for the month, so their lengths differ
+    i = findfirst(date -> !occursin(r"^[0-9]{4}[mM][0-9]{1,2}$", date), dates)
+    if !isnothing(i)
+        error("With date_format = \"yyyym00\" every date must look like 2001m9 or 2001m12, but found $(dates[i]) in $name.")
+    end
+end
+
 function validate_and_convert_dates(data_copy, time, treatment_times, date_format, freq, start_date, end_date)
 
     # Validate date formats in time column and treatment_times, convert to Date objects,
@@ -595,9 +606,12 @@ function validate_and_convert_dates(data_copy, time, treatment_times, date_forma
 
     # Check that time column entries are all in the same date format
     nonmissing_time_type = Base.nonmissingtype(eltype(data_copy[!, time]))
+    year_month = date_format == "yyyym00"
     if nonmissing_time_type <: AbstractString || nonmissing_time_type <: Number
         dates_str = string.(data_copy[!, time])
-        if length(unique(length.(dates_str))) != 1
+        if year_month && nonmissing_time_type <: AbstractString
+            check_year_month_strings(dates_str, "the 'time' column")
+        elseif length(unique(length.(dates_str))) != 1
             error("Dates in the 'time' column are not all the same length!")
         end
         if unique(length.(dates_str))[1] != 4 && nonmissing_time_type <: Number
@@ -611,13 +625,14 @@ function validate_and_convert_dates(data_copy, time, treatment_times, date_forma
     # Check that treatment_times, if strings, are entered in the same date format
     if eltype(treatment_times) <: AbstractString
         check_date_strings(treatment_times, "'treatment_times'")
+        year_month && check_year_month_strings(treatment_times, "'treatment_times'")
     end
 
     # Check that time column and treatment_times have the same date format if they are both strings
     if nonmissing_time_type <: AbstractString && eltype(treatment_times) <: AbstractString
         treatment_times_length = length(treatment_times[1])
         date_column_entry_length = length(data_copy[!, time][1])
-        if treatment_times_length != date_column_entry_length
+        if treatment_times_length != date_column_entry_length && !year_month
             error("'treatment_times' and 'time' column were found to have date strings with different lengths.")
         end
         sep_positions_time, sep_types_time = get_sep_info(data_copy[!, time][1])
@@ -696,6 +711,7 @@ function process_covariates(covariates, data_copy, ref, factor)
     # are collinear, does not depend on the order of the rows.
     # A covariate with a single category is left out, with a warning. A dummy whose name is that
     # of another covariate gets an underscore after its name.
+    # A name in `factor` that is not a covariate is ignored, with a warning.
     # Returns the data, the names of the covariate columns to use, and the covariates without
     # those left out.
     covariates = isnothing(covariates) ? String[] : covariates
@@ -703,8 +719,8 @@ function process_covariates(covariates, data_copy, ref, factor)
     ref = isnothing(ref) ? Dict{String, Any}() : Dict(string(name) => category for (name, category) in ref)
     column_type(cov) = Base.nonmissingtype(eltype(data_copy[!, cov]))
     is_categorical(cov) = column_type(cov) <: Union{AbstractString, CategoricalValue} || (cov in factor && column_type(cov) <: Number)
-    for name in factor
-        name in covariates || error("'factor' contains '$name', which is not one of the 'covariates'.")
+    for name in unique(factor)
+        name in covariates || @warn "'factor' contains '$name', which is not one of the 'covariates'. It is ignored."
     end
     for name in sort(collect(keys(ref)))
         if !(name in covariates)

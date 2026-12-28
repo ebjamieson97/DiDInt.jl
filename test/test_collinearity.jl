@@ -501,7 +501,7 @@ end
             norm(left) > 1e-7 && push!(kept, j)
         end
         expected = zeros(size(Z, 2))
-        expected[kept] = Z[:, kept] \ demeaned.outcome_demeaned_71X9yTx
+        expected[kept] = Z[:, kept] \ demeaned.demeaned_outcome_71X9yTx
         for null_space in (true, false)
             additive = DiDInt.estimate_additive_slopes(demeaned, DiDInt.demeaned_name.(covariates); null_space = null_space)
             @test additive.rank == length(kept) < additive.expected_rank
