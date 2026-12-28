@@ -182,8 +182,9 @@ function start_date_hint(start_date, all_times, period_dates)
     if start_date >= first_date || first_date in period_dates
         return ""
     end
-    return "\nThe periods are counted from 'start_date' ($start_date), but the first date in the data used is $first_date, " *
-           "which can leave a period without data. Try leaving out 'start_date', or set it to $first_date."
+    return "\nThis can be because of 'start_date': the periods start on $start_date, but the first date in the data used is $first_date. " *
+           "If a region is treated after a period starts but before that period's data, those data are moved to the next period, " *
+           "which can leave the period before treatment empty. Try leaving out 'start_date', or set it to $first_date."
 end
 
 function warn_shared_treatment_period(data_copy, treated_regions, exact_treatment_times, treatment_times)

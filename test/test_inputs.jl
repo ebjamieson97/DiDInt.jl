@@ -746,7 +746,7 @@ end
     panel.date = Date.(panel.year, 7, 1)
     dated(times; kwargs...) = didint("y", "region", "date", panel; treated_regions = ["s01", "s03"], treatment_times = times, nperm = 5, seed = 1, kwargs...)
     may = [Date(2004, 5, 1), Date(2006, 5, 1)]
-    hint = r"counted from 'start_date' \(2001-01-01\), but the first date in the data used is 2001-07-01"
+    hint = r"because of 'start_date': the periods start on 2001-01-01, but the first date in the data used is 2001-07-01"
     @test_throws hint quiet_call(() -> dated(may; start_date = 2001))
     @test_logs (:warn, hint) match_mode = :any dated([may[1], Date(2006, 1, 1)]; start_date = 2001)
     @test quiet_call(() -> dated(may; start_date = Date(2000, 7, 1))).agg.att == quiet_call(() -> dated(may)).agg.att
