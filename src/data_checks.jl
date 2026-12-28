@@ -215,6 +215,8 @@ function clean_region_names(regions)
     # Region names without spaces before or after them, and categorical values as plain ones
     if regions isa AbstractString
         return String(strip(regions))
+    elseif regions isa CategoricalValue
+        return clean_region_names(unwrap(regions))
     elseif !(regions isa AbstractVector)
         return regions
     end

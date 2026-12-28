@@ -72,6 +72,17 @@ function parse_date_to_string_didint(date, date_format::AbstractString)
     end 
 end
 
+function message_date_label(times, date_format)
+
+    # The function that writes dates in the warnings and errors the way the user writes them: in
+    # the given `date_format`, as years if the time column holds years, or else as yyyy-mm-dd.
+    # (A date other than 1 January is written in full also if the time column holds years.)
+    years = first(times) isa Number || date_format == "yyyy"
+    return function (date)
+        years && return Dates.format(date, dayofyear(date) == 1 ? "yyyy" : "yyyy-mm-dd")
+        return isnothing(date_format) ? string(date) : parse_date_to_string_didint(date, date_format)
+    end
+end
 
 ###########################################################################################
 # Section 2: The period grid and the matching of dates to periods                         #
@@ -84,7 +95,7 @@ end
 ###########################################################################################
 
 function perform_date_matching(data_copy, all_times, freq, freq_multiplier, start_date, end_date,
-                               treatment_times, treated_regions)
+                               treatment_times, treated_regions; date_label = string)
 
     # Build the period grid (of the given `freq`, or of the longest gap between dates in the data)
     # and match the dates of the observations and the treatment times to it.
@@ -106,7 +117,7 @@ function perform_date_matching(data_copy, all_times, freq, freq_multiplier, star
         period = parse_freq(string(freq_multiplier)*" "*freq)
         match_to_these_dates, period_date = period_grid(all_times, period, start_date, end_date)
         if length(match_to_these_dates) < 2
-            error("With a period length of $period there is only one period between $start_date and $end_date.")
+            error("With a period length of $period there is only one period between $(date_label(start_date)) and $(date_label(end_date)).")
         end
         max_dist_grid = Dates.value(maximum(diff(match_to_these_dates)))
         if max_dist > max_dist_grid
@@ -125,11 +136,11 @@ function perform_date_matching(data_copy, all_times, freq, freq_multiplier, star
     if !isnothing(treated_regions)
         if any(already_treated)
             regions = join(treated_regions[already_treated], ", ")
-            @warn "The following regions are treated at or before the first date of the data used ($first_date), so they have no pre-treatment period and cannot serve as controls. Their observations are dropped: $regions"
+            @warn "The following regions are treated at or before the first date of the data used ($(date_label(first_date))), so they have no pre-treatment period and cannot serve as controls. Their observations are dropped: $regions"
             data_copy = data_copy[.!in.(data_copy.region_71X9yTx, Ref(treated_regions[already_treated])), :]
         end
         if any(treated_later)
-            @warn "The following regions are treated after the last date of the data used ($last_date), so they are untreated throughout and are used as controls: $(join(treated_regions[treated_later], ", "))"
+            @warn "The following regions are treated after the last date of the data used ($(date_label(last_date))), so they are untreated throughout and are used as controls: $(join(treated_regions[treated_later], ", "))"
         end
     end
     in_sample = .!already_treated .& .!treated_later
@@ -172,7 +183,7 @@ function period_grid(all_times, period, start_date, end_date)
     return dates, period_date
 end
 
-function start_date_hint(start_date, all_times, period_dates)
+function start_date_hint(start_date, all_times, period_dates; date_label = string)
 
     # What to add to a message about ATTs that cannot be computed when the reason can be that the
     # periods, counted from `start_date`, do not line up with the dates in the data. A treatment
@@ -182,9 +193,9 @@ function start_date_hint(start_date, all_times, period_dates)
     if start_date >= first_date || first_date in period_dates
         return ""
     end
-    return "\nThis can be because of 'start_date': the periods start on $start_date, but the first date in the data used is $first_date. " *
-           "If a region is treated after a period starts but before that period's data, those data are moved to the next period, " *
-           "which can leave the period before treatment empty. Try leaving out 'start_date', or set it to $first_date."
+    return "\nThis can be because of 'start_date': the periods start on $(date_label(start_date)), but the first date in the data used is " *
+           "$(date_label(first_date)). If a region is treated after a period starts but no later than that period's data, those data are moved to the next period, " *
+           "which can leave the period before treatment empty. Try leaving out 'start_date', or set it to $(date_label(first_date))."
 end
 
 function warn_shared_treatment_period(data_copy, treated_regions, exact_treatment_times, treatment_times)

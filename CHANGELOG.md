@@ -161,12 +161,15 @@ results change. Staggered adoption results do not.
   (1 and 1.0), and a few error messages are clearer.
 - A `freq` that leaves a single period between the start and end dates, and data with a single
   date, now give a clear error message in `didint()` and `didint_plot()`.
-- The region column can now be categorical, and spaces before and after region names are
-  ignored.
+- The region column and `treated_regions` can now be categorical, and spaces before and after
+  region names are ignored.
 - Blank text in the time column is now treated as missing, with a warning.
 - There is now a warning when `freq_multiplier` is given without `freq`, which has no effect.
 - When no ATT can be computed for a region, the message now says so if `start_date` can be the
   reason.
+- Warnings and error messages now write dates in the format of `date_format`.
+- Under `ccc = "int"`, the warning about dropped covariates now names the ATT(r,t)'s affected
+  instead of only giving their number.
 - The legend of the event study no longer names the confidence interval when `window` leaves
   none in the plot.
 - A covariate named `outcome` gave wrong estimates under every `ccc` option except `"int"`, and

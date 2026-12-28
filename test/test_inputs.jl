@@ -374,7 +374,7 @@ end
 @testset "a date range with a single period of the length asked for is a clear error" begin
     panel = DataFrame(region = repeat(["A", "B", "C"], inner = 12), year = repeat(2001:2004, 9), y = sin.(1:36))
     for command in (didint, didint_plot)
-        @test_throws "only one period between 2002-01-01 and 2003-01-01" command("y", "region", "year", panel;
+        @test_throws "only one period between 2002 and 2003" command("y", "region", "year", panel;
             treated_regions = "A", treatment_times = 2003, start_date = 2002, end_date = 2003, freq = "year", freq_multiplier = 5)
         @test_throws "at least two different dates" command("y", "region", "year", panel;
             treated_regions = "A", treatment_times = 2003, start_date = 2002, end_date = 2002, freq = "year")
@@ -721,8 +721,14 @@ end
         @test same_plot(plotted(data; regions...), reference_plot)
     end
     @test spaces.region == before    # the user's data are not changed
-    padded = merge(listed, (treated_regions = INTEGRATION_TREATED .* " ",))
-    @test isequal(DataFrame(call(panel; padded...)), reference)
+    categories = DiDInt.CategoricalArrays.categorical(INTEGRATION_TREATED)
+    for treated in (INTEGRATION_TREATED .* " ", categories)
+        given = merge(listed, (treated_regions = treated,))
+        @test isequal(DataFrame(call(panel; given...)), reference)
+        @test same_plot(plotted(panel; given...), reference_plot)
+    end
+    one(region) = DataFrame(call(panel; treated_regions = region, treatment_times = 2004))
+    @test isequal(one(categories[1]), one("s01"))
 end
 
 @testset "Blank dates, freq_multiplier without freq, and the hint about start_date" begin
@@ -750,6 +756,21 @@ end
     @test_throws hint quiet_call(() -> dated(may; start_date = 2001))
     @test_logs (:warn, hint) match_mode = :any dated([may[1], Date(2006, 1, 1)]; start_date = 2001)
     @test quiet_call(() -> dated(may; start_date = Date(2000, 7, 1))).agg.att == quiet_call(() -> dated(may)).agg.att
+    # also when the treatment is on the date of the data
+    @test_logs (:warn, hint) match_mode = :any dated([Date(2004, 7, 1), Date(2005, 7, 1)]; start_date = 2001)
+
+    # The messages write dates as the user does
+    for (format, write, start, first_date) in [("mm/dd/yyyy", d -> Dates.format(d, "mm/dd/yyyy"), "01/01/2001", "07/01/2001"),
+                                               ("ddmonyyyy", d -> lowercase(Dates.format(d, "dduuuyyyy")), "01jan2001", "01jul2001"),
+                                               ("yyyym00", d -> "$(year(d))m$(month(d))", "2001m1", "2001m7")]
+        panel.written = write.(panel.date)
+        message = "the periods start on $start, but the first date in the data used is $first_date"
+        @test_throws message quiet_call(() -> didint("y", "region", "written", panel; treated_regions = ["s01", "s03"], treatment_times = write.(may),
+                                                     date_format = format, start_date = start, nperm = 5))
+    end
+    late(time, times) = didint("y", "region", time, panel; treated_regions = ["s01", "s03", "s04"], treatment_times = times, nperm = 5)
+    @test_logs (:warn, r"last date of the data used \(2008\)") match_mode = :any late("year", [2004, 2006, 2010])
+    @test_logs (:warn, r"last date of the data used \(2008-07-01\)") match_mode = :any late("date", Date.([2004, 2006, 2010]))
 end
 
 @testset "A blank region name is missing" begin

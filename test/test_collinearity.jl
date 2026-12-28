@@ -299,6 +299,12 @@ end
     @test length(warnings) == 1
     @test occursin("$n_att ATT(r,t) estimates rest on the assumption", warnings[1])
     @test occursin("cells: z.", warnings[1]) && occursin("do not vary within those cells, so", warnings[1]) && !occursin("x1", warnings[1])
+    @test endswith(warnings[1], " ATT(r,t)'s affected, by region and period: s01 (2004 to 2008); s02 (2004 to 2008); " *
+                                "s03 (2006 to 2008); s04 (2006 to 2008); s05 (2007 to 2008).")
+    # A range stops at a period whose ATT(r,t) is not affected
+    affected = [(region = r, t = Date(y)) for (r, y) in [("b", 2004), ("a", 2005), ("a", 2003), ("a", 2002), ("a", 2003)]]
+    cells = DataFrame(region = ["a", "a", "a", "a", "b", "c"], t = Date.([2002, 2003, 2004, 2005, 2004, 2004]), treat = [1, 1, 1, 1, 1, 0])
+    @test DiDInt.affected_att_list(affected, cells, string ∘ year) == "a (2002 to 2003, 2005); b (2004)"
 
     # A covariate that only depends on the period: the cells of period t share the treated
     # cell's value, the cells of the base period do not

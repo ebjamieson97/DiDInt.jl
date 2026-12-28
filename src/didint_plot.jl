@@ -19,7 +19,7 @@
                 time::Union{AbstractString, Symbol},
                 data::DataFrame;
                 gvar::Union{AbstractString, Symbol, Nothing} = nothing,
-                treated_regions::Union{T, Vector{T}} where T <: Union{AbstractString, Number, Nothing} = nothing,
+                treated_regions::Union{T, Vector{T}, CategoricalValue, AbstractVector{<:CategoricalValue}} where T <: Union{AbstractString, Number, Nothing} = nothing,
                 treatment_times::Union{T, Vector{T}} where T <: Union{AbstractString, Number, Date, Nothing} = nothing,
                 date_format::Union{AbstractString, Nothing} = nothing,
                 covariates::Union{T, Vector{T}} where T <: Union{AbstractString, Symbol, Nothing} = nothing,
@@ -91,7 +91,7 @@ in `treatment_times`, and so on.
     A vector (or single entry) denoting the associated treatment times of the 'treated_regions'.
     Required unless `gvar` is given, also when `treated_regions` is left out: the conditional parallel trends plots
     mark the first treated periods.
-- `treated_regions::Union{T, Vector{T}} where T <: Union{AbstractString, Number, Nothing} = nothing`
+- `treated_regions::Union{T, Vector{T}, CategoricalValue, AbstractVector{<:CategoricalValue}} where T <: Union{AbstractString, Number, Nothing} = nothing`
     A vector of strings or numbers (or a single one) noting the treated region(s), matching the type of the column named by `region`.
     Every kind of plot data except `"conditional"` needs the treated regions. For `"conditional"` they are optional
     (`treatment_times` is not); with them, the plot tells the treated regions from the control regions.
@@ -187,7 +187,7 @@ function didint_plot(
          time::Union{AbstractString, Symbol},
          data;
          gvar::Union{AbstractString, Symbol, Nothing} = nothing,
-         treated_regions::Union{T, Vector{T}} where T <: Union{AbstractString, Number, Nothing} = nothing,
+         treated_regions::Union{T, Vector{T}, CategoricalValue, AbstractVector{<:CategoricalValue}} where T <: Union{AbstractString, Number, Nothing} = nothing,
          treatment_times::Union{T, Vector{T}} where T <: Union{AbstractString, Number, Date, Nothing} = nothing,
          date_format::Union{AbstractString, Nothing} = nothing,
          covariates::Union{T, Vector{T}} where T <: Union{AbstractString, Symbol, Nothing} = nothing,
@@ -317,9 +317,12 @@ function didint_plot(
         treated_regions, treatment_times = validate_treated_regions(treated_regions, treatment_times, data_copy)
     end
 
+    # How dates are written in warnings and errors
+    message_date = message_date_label(data_copy[!, time], date_format)
+
     # Build the period grid and match every date and treatment time to a period on it
     data_copy, treatment_times, treated_regions, period_dates, time_to_index, period = perform_date_matching(data_copy, all_times, freq, freq_multiplier, start_date,
-                                                                                                             end_date, treatment_times, treated_regions)
+                                                                                                             end_date, treatment_times, treated_regions; date_label = message_date)
     if needs_treated_regions && isempty(treated_regions)
         error("None of the treated regions has a treatment time within the data used (after its first date and no later than its last date).")
     end
@@ -328,7 +331,7 @@ function didint_plot(
     if has_treated_regions && length(unique(treatment_times)) > 1
         data_copy, treated_regions, treatment_times = drop_unused_treated_regions(data_copy, treated_regions, treatment_times,
                                                                                   period_dates, time_to_index, notyet;
-                                                                                  hint = start_date_hint(start_date, all_times, period_dates))
+                                                                                  hint = start_date_hint(start_date, all_times, period_dates; date_label = message_date))
     end
     if has_treated_regions && length(unique(treatment_times)) == 1
         data_copy, treated_regions, treatment_times = drop_treated_regions_without_window(data_copy, treated_regions, treatment_times)

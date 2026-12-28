@@ -40,7 +40,7 @@
            time::Union{AbstractString, Symbol},
            data::Union{DataFrame, RConnector.RDataFrame};
            gvar::Union{AbstractString, Symbol, Nothing} = nothing,
-           treated_regions::Union{T, Vector{T}} where T <: Union{AbstractString, Number, Nothing} = nothing,
+           treated_regions::Union{T, Vector{T}, CategoricalValue, AbstractVector{<:CategoricalValue}} where T <: Union{AbstractString, Number, Nothing} = nothing,
            treatment_times::Union{T, Vector{T}} where T <: Union{AbstractString, Number, Date, Nothing} = nothing,
            pvar::Union{AbstractString, Symbol, Nothing} = nothing,
            treated_policies::Union{T, Vector{T}} where T <: Union{AbstractString, Number, Nothing} = nothing,
@@ -117,7 +117,7 @@ in `treatment_times`, and so on. A single treatment time applies to every treate
 - `gvar::Union{AbstractString, Symbol, Nothing} = nothing`
     Name of the column which indicates time of first treatment for each region (missing, `0` or `""`
     for never-treated regions). Use either `gvar`, or `treated_regions` and `treatment_times`.
-- `treated_regions::Union{T, Vector{T}} where T <: Union{AbstractString, Number, Nothing} = nothing`
+- `treated_regions::Union{T, Vector{T}, CategoricalValue, AbstractVector{<:CategoricalValue}} where T <: Union{AbstractString, Number, Nothing} = nothing`
     A vector of strings or numbers (or a single one) noting the treated region(s), matching the type of the column named by `region`.
 - `treatment_times::Union{T, Vector{T}} where T <: Union{AbstractString, Number, Date, Nothing} = nothing`
     A vector (or single entry) denoting the associated treatment times of the 'treated_regions'.
@@ -305,7 +305,7 @@ function didint(outcome::Union{AbstractString, Symbol},
                 time::Union{AbstractString, Symbol},
                 data;
                 gvar::Union{AbstractString, Symbol, Nothing} = nothing,
-                treated_regions::Union{T, Vector{T}} where T <: Union{AbstractString, Number, Nothing} = nothing,
+                treated_regions::Union{T, Vector{T}, CategoricalValue, AbstractVector{<:CategoricalValue}} where T <: Union{AbstractString, Number, Nothing} = nothing,
                 treatment_times::Union{T, Vector{T}} where T <: Union{AbstractString, Number, Date, Nothing} = nothing,
                 pvar::Union{AbstractString, Symbol, Nothing} = nothing,
                 treated_policies::Union{T, Vector{T}} where T <: Union{AbstractString, Number, Nothing} = nothing,
@@ -425,16 +425,19 @@ function didint(outcome::Union{AbstractString, Symbol},
     # affect the periods
     treated_regions, treatment_times = validate_treated_regions(treated_regions, treatment_times, data_copy)
 
+    # How dates are written in warnings and errors
+    message_date = message_date_label(data_copy[!, time], date_format)
+
     # Build the period grid and match every date and treatment time to a period on it
     data_copy, treatment_times, treated_regions, match_to_these_dates, time_to_index, period = perform_date_matching(data_copy, all_times, freq, freq_multiplier,
                                                                                                                     start_date, end_date, treatment_times,
-                                                                                                                    treated_regions)
+                                                                                                                    treated_regions; date_label = message_date)
     if isempty(treated_regions)
         error("None of the treated regions has a treatment time within the data used (after its first date and no later than its last date).")
     end
 
     # Added to the messages about ATTs that cannot be computed
-    hint = start_date_hint(start_date, all_times, match_to_these_dates)
+    hint = start_date_hint(start_date, all_times, match_to_these_dates; date_label = message_date)
 
     # Make sure control regions exist (among them the regions treated after the last date).
     # Not-yet-treated regions can only serve as controls when there are at least two treatment times.
@@ -554,7 +557,7 @@ function didint(outcome::Union{AbstractString, Symbol},
     # Warn where the data leave an ATT(r,t) undetermined: under "int", the ATT(r,t)'s that
     # depend on covariates dropped from a cell's regression; under "add", rank deficiency
     # beyond the split of the slopes between regions and periods
-    isnothing(integration) || warn_dropped_covariates_int(integration, diff_df)
+    isnothing(integration) || warn_dropped_covariates_int(integration, diff_df; date_label = message_date)
     ccc == "add" && warn_additive_identification(covariate_fit, diff_df, weighting)
 
     att_rt = build_att_rt(diff_df, weighting, hc, vcov_lambda; integration = integration, policies = policy.labels)
@@ -944,10 +947,37 @@ function dropped_covariate_effects(fit::CovariateFit, diff_df::DataFrame)
     return effects
 end
 
-function warn_dropped_covariates_int(fit::CovariateFit, diff_df::DataFrame)
+function affected_att_list(effects, diff_df::DataFrame, date_label)
 
-    # One warning with the number of ATT(r,t)'s found by dropped_covariate_effects and the
-    # covariates responsible. The reasons given for dropping them are only those that occur:
+    # The ATT(r,t)'s found by dropped_covariate_effects as text, by treated region with the
+    # periods in parentheses, such as "34 (2000); 57 (1998 to 2000, 2002)". A range has every
+    # period from its first to its last that has an ATT for that region.
+    affected = Set((e.region, e.t) for e in effects)
+    treated = diff_df.treat .== 1
+    by_region = map(sort(unique(e.region for e in effects))) do r
+        periods = sort(unique(diff_df.t[treated .& (diff_df.region .== r)]))
+        ranges, i = String[], 1
+        while i <= length(periods)
+            if !((r, periods[i]) in affected)
+                i += 1
+                continue
+            end
+            j = i
+            while j < length(periods) && (r, periods[j + 1]) in affected
+                j += 1
+            end
+            push!(ranges, i == j ? date_label(periods[i]) : "$(date_label(periods[i])) to $(date_label(periods[j]))")
+            i = j + 1
+        end
+        "$r ($(join(ranges, ", ")))"
+    end
+    return join(by_region, "; ")
+end
+
+function warn_dropped_covariates_int(fit::CovariateFit, diff_df::DataFrame; date_label = string)
+
+    # One warning with the ATT(r,t)'s found by dropped_covariate_effects and the covariates
+    # responsible. The reasons given for dropping them are only those that occur:
     # not varying within a cell, or being collinear with covariates entered before them.
     # Nothing is said about covariates that are dropped without affecting any ATT(r,t).
     effects = dropped_covariate_effects(fit, diff_df)
@@ -964,7 +994,8 @@ function warn_dropped_covariates_int(fit::CovariateFit, diff_df::DataFrame)
     @warn "Under ccc = \"int\", $n_att ATT(r,t) estimate" * (n_att == 1 ? " rests" : "s rest") *
           " on the assumption that some covariates have no effect in certain region-period cells: " * covariate_list *
           ". These covariates " * reason * ", so their effects there cannot be estimated, yet the cells are " *
-          "evaluated at the treated region's covariate means, where the covariates take other values." * order
+          "evaluated at the treated region's covariate means, where the covariates take other values." * order *
+          " ATT(r,t)'s affected, by region and period: " * affected_att_list(effects, diff_df, date_label) * "."
     return nothing
 end
 
