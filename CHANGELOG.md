@@ -101,6 +101,8 @@ results change. Staggered adoption results do not.
 - `ref` also takes numbers, e.g. `ref = Dict("education" => 2)`.
 - Blank text in a covariate is now treated as missing, with a warning. It used to be a
   category. So is a blank region name, which used to be a region.
+- Blank text in the `gvar` column now marks a never-treated region, as `0` and a missing value
+  do. It used to be an error.
 - A categorical covariate with a single category is now left out, with a warning. It used to
   be an error.
 

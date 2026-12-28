@@ -115,8 +115,8 @@ in `treatment_times`, and so on. A single treatment time applies to every treate
 
 ## Treatment Specification
 - `gvar::Union{AbstractString, Symbol, Nothing} = nothing`
-    Name of the column which indicates time of first treatment for each region (missing or `0` for
-    never-treated regions). Use either `gvar`, or `treated_regions` and `treatment_times`.
+    Name of the column which indicates time of first treatment for each region (missing, `0` or `""`
+    for never-treated regions). Use either `gvar`, or `treated_regions` and `treatment_times`.
 - `treated_regions::Union{T, Vector{T}} where T <: Union{AbstractString, Number, Nothing} = nothing`
     A vector of strings or numbers (or a single one) noting the treated region(s), matching the type of the column named by `region`.
 - `treatment_times::Union{T, Vector{T}} where T <: Union{AbstractString, Number, Date, Nothing} = nothing`

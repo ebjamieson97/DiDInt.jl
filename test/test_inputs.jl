@@ -692,6 +692,18 @@ end
     end
 end
 
+@testset "Blank text in gvar marks a never-treated region" begin
+    panel = copy(INTEGRATION_PANEL)
+    panel.text = string.(panel.year)
+    call(gvar) = quiet_call(() -> didint("y", "region", "text", insertcols(panel, :g => gvar); gvar = "g", date_format = "yyyy", nperm = 5, seed = 1))
+    cohort(never) = [haskey(INTEGRATION_COHORTS, r) ? string(INTEGRATION_COHORTS[r]) : never for r in panel.region]
+    reference = DataFrame(call(cohort("0")))
+    for never in ("", "  ", missing)
+        @test isequal(DataFrame(call(cohort(never))), reference)
+    end
+    @test_throws "No treated regions were found" call(fill("", nrow(panel)))
+end
+
 @testset "A blank region name is missing" begin
     panel = allowmissing(INTEGRATION_PANEL)
     blank, without = copy(panel), copy(panel)

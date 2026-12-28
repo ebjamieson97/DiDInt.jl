@@ -187,7 +187,7 @@ function gvar_or_treatment_times(gvar, treatment_times, treated_regions, data, r
 
         return treated_regions, treatment_times
     else
-        # gvar method is being used: a region is treated if its gvar is not missing and not 0
+        # gvar method is being used: a region is treated if its gvar is not missing, not 0 and not blank text
         if !isnothing(treatment_times) || !isnothing(treated_regions)
             error("If 'gvar' is specified, do not specify 'treatment_times' and 'treated_regions'!")
         end
@@ -198,7 +198,7 @@ function gvar_or_treatment_times(gvar, treatment_times, treated_regions, data, r
             @warn "Found infinite values in the 'gvar' column. They are treated as missing: those regions count as never treated."
         end
         mask = .!is_missing_value.(data[!, region]) .&& .!is_blank.(data[!, region]) .&& .!is_missing_value.(data[!, gvar]) .&& .!infinite .&&
-               .!in.(data[!, gvar], Ref((0, "0", "0.0")))
+               .!in.(data[!, gvar], Ref((0, "0", "0.0"))) .&& .!is_blank.(data[!, gvar])
         filtered = unique(data[mask, [region, gvar]])
         if nrow(filtered) == 0
             error("No treated regions were found: every value of the 'gvar' column is missing or 0.")
