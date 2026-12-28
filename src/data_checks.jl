@@ -405,6 +405,7 @@ function validate_data(data_copy, outcome, region, time, covariates, treatment_t
         end
         for cov in covariates
             data_copy = infinite_to_missing(data_copy, cov, "'$cov'")
+            data_copy = blank_to_missing(data_copy, cov, "'$cov'")
         end
     elseif warn_missing_covariates
         @warn "No covariates specified!"
@@ -474,6 +475,20 @@ function infinite_to_missing(data_copy, column, label)
     if any(is_infinite_value, data_copy[!, column])
         @warn "Found infinite values in the $label column (they can come from a division by zero or from log(0)). Treating them as missing."
         data_copy[!, column] = [is_infinite_value(x) ? missing : x for x in data_copy[!, column]]
+    end
+    return data_copy
+end
+
+is_blank(x) = x isa Union{AbstractString, CategoricalValue{<:AbstractString}} && all(isspace, string(x))
+
+function blank_to_missing(data_copy, column, label)
+
+    # Text that is empty or has only spaces is not a category but missing, with a warning
+    if any(is_blank, data_copy[!, column])
+        @warn "Found blank text in the $label column. Treating it as missing."
+        cleaned = copy(allowmissing(data_copy[!, column]))
+        cleaned[is_blank.(cleaned)] .= missing
+        data_copy[!, column] = cleaned
     end
     return data_copy
 end
@@ -671,77 +686,98 @@ end
 # Section 5: Covariates                                                                   #
 ###########################################################################################
 
-function process_covariates(covariates, data_copy, ref)
+function process_covariates(covariates, data_copy, ref, factor)
 
-    # Convert factor covariates into numeric dummy variable columns, one per category other
+    # Convert categorical covariates into numeric dummy variable columns, one per category other
     # than the reference category (`ref`, or the first category), and numeric covariates to
-    # Float64. The categories are sorted, so that the order of the dummies, which decides which
-    # one is dropped when they are collinear, does not depend on the order of the rows.
-    # Returns the data and the names of the covariate columns to use.
-    # A dummy whose name is that of another covariate gets an underscore after its name.
-    covariates_to_include = String[]
-    ref = isnothing(ref) ? nothing : Dict(string(name) => category for (name, category) in ref)
-    is_categorical(cov) = Base.nonmissingtype(eltype(data_copy[!, cov])) <: Union{AbstractString, CategoricalValue}
-    if !isnothing(ref)
-        for name in sort(collect(keys(ref)))
-            if isnothing(covariates) || !(name in covariates)
-                error("'ref' gives a reference category for '$name', which is not one of the 'covariates'.")
-            elseif !is_categorical(name)
-                error("'ref' gives a reference category for '$name', which is not a categorical covariate.")
-            end
+    # Float64. Columns of strings and categorical columns are categorical, and so are the numeric
+    # columns named in `factor`. The categories are sorted (those of a CategoricalArray by its
+    # levels), so that the order of the dummies, which decides which one is dropped when they
+    # are collinear, does not depend on the order of the rows.
+    # A covariate with a single category is left out, with a warning. A dummy whose name is that
+    # of another covariate gets an underscore after its name.
+    # Returns the data, the names of the covariate columns to use, and the covariates without
+    # those left out.
+    covariates = isnothing(covariates) ? String[] : covariates
+    factor = isnothing(factor) ? String[] : vcat(factor)
+    ref = isnothing(ref) ? Dict{String, Any}() : Dict(string(name) => category for (name, category) in ref)
+    column_type(cov) = Base.nonmissingtype(eltype(data_copy[!, cov]))
+    is_categorical(cov) = column_type(cov) <: Union{AbstractString, CategoricalValue} || (cov in factor && column_type(cov) <: Number)
+    for name in factor
+        name in covariates || error("'factor' contains '$name', which is not one of the 'covariates'.")
+    end
+    for name in sort(collect(keys(ref)))
+        if !(name in covariates)
+            error("'ref' gives a reference category for '$name', which is not one of the 'covariates'.")
+        elseif !is_categorical(name)
+            error("'ref' gives a reference category for '$name', which is not a categorical covariate.")
         end
     end
+
+    covariates_to_include, single_category = String[], String[]
     function dummy_name(name)
         while name in covariates || name in covariates_to_include
             name *= "_"
         end
         return name
     end
-    if !isnothing(covariates)
-        for cov in covariates
-            cov_type = Base.nonmissingtype(eltype(data_copy[!, cov]))
-            if is_categorical(cov)
-                unique_categories = sort(unique(data_copy[!, cov]))
-                if length(unique_categories) >= 2
-
-                    if !isnothing(ref) && haskey(ref, cov)
-                        refcat = ref[cov]
-                        if !(refcat in unique_categories)
-                            error("Reference category '$refcat' not found in column '$cov'.")
-                        end
-                    else
-                        refcat = first(unique_categories)
-                    end
-
-                    if length(unique_categories) > 2
-                        for category in unique_categories
-                            if category != refcat
-                                newcol = dummy_name("$(cov)_$(category)")
-                                data_copy[!, newcol] = (data_copy[!, cov] .== category) .|> Int
-                                push!(covariates_to_include, newcol)
-                            end
-                        end
-                    elseif length(unique_categories) == 2
-                        # One dummy for the non-reference category, in the column it is registered under
-                        newcol = dummy_name("$(cov)_not_$(refcat)")
-                        data_copy[!, newcol] = (data_copy[!, cov] .!= refcat) .|> Int
-                        push!(covariates_to_include, newcol)
-                    end
-                else
-                    error("$cov Only detected one unique factor ($unique_categories) in factor variable $cov.")
-                end
-            elseif cov_type <:Number
-                data_copy[!, cov] = convert(Vector{Float64}, data_copy[!, cov])
-                push!(covariates_to_include, cov)
-            else
-                error("$cov column was found to be ($cov_type) neither of type Number, AbstractString, nor CategoricalValue!")
+    for cov in covariates
+        if is_categorical(cov)
+            # (adding 0 turns true into 1 and -0.0 into 0.0)
+            column = column_type(cov) <: Number ? data_copy[!, cov] .+ 0 : data_copy[!, cov]
+            categories = sorted_categories(column)
+            labels = category_label.(categories)
+            if length(categories) < 2
+                push!(single_category, cov)
+                continue
             end
+
+            reference = 1
+            if haskey(ref, cov)
+                refcat = category_label(ref[cov])
+                reference = findfirst(==(refcat), labels)
+                isnothing(reference) && error("Reference category '$refcat' not found in column '$cov'.")
+            end
+
+            if length(categories) > 2
+                for i in eachindex(categories)
+                    i == reference && continue
+                    newcol = dummy_name("$(cov)_$(labels[i])")
+                    data_copy[!, newcol] = (column .== categories[i]) .|> Int
+                    push!(covariates_to_include, newcol)
+                end
+            else
+                # One dummy for the non-reference category
+                newcol = dummy_name("$(cov)_not_$(labels[reference])")
+                data_copy[!, newcol] = (column .!= categories[reference]) .|> Int
+                push!(covariates_to_include, newcol)
+            end
+        elseif column_type(cov) <: Number
+            data_copy[!, cov] = convert(Vector{Float64}, data_copy[!, cov])
+            push!(covariates_to_include, cov)
+        else
+            error("$cov column was found to be ($(column_type(cov))) neither of type Number, AbstractString, nor CategoricalValue!")
         end
     end
+    if !isempty(single_category)
+        @warn "The following covariates have only one category and are left out: $(join(single_category, ", "))"
+    end
 
-    return data_copy, covariates_to_include
+    return data_copy, covariates_to_include, filter(!in(single_category), covariates)
 
 end
+
+# The distinct categories of a column in sorted order, or in the order of its levels
+sorted_categories(column) = sort(unique(column))
+function sorted_categories(column::CategoricalArray)
+    present = Set(unwrap.(unique(column)))
+    return filter(in(present), unwrap.(levels(column)))
+end
+
+# A category as a string: whole numbers without decimals, whatever their type
+category_label(x::CategoricalValue) = category_label(unwrap(x))
+category_label(x::Number) = isinteger(x) && abs(x) < 1e15 ? string(Int(x)) : string(x)
+category_label(x) = string(x)
 
 
 ###########################################################################################

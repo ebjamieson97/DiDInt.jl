@@ -23,7 +23,8 @@
                 treatment_times::Union{T, Vector{T}} where T <: Union{AbstractString, Number, Date, Nothing} = nothing,
                 date_format::Union{AbstractString, Nothing} = nothing,
                 covariates::Union{T, Vector{T}} where T <: Union{AbstractString, Symbol, Nothing} = nothing,
-                ref::Union{Dict{<:AbstractString, <:AbstractString}, Nothing} = nothing,
+                factor::Union{T, Vector{T}} where T <: Union{AbstractString, Symbol, Nothing} = nothing,
+                ref::Union{Dict{<:AbstractString}, Nothing} = nothing,
                 ccc::Union{AbstractString, Vector{<:AbstractString}} = "all",
                 plot_type::Union{AbstractString, Vector{<:AbstractString}} = "all",
                 notyet::Bool = false,
@@ -110,9 +111,14 @@ in `treatment_times`, and so on.
 - `covariates::Union{T, Vector{T}} where T <: Union{AbstractString, Symbol, Nothing} = nothing`
     A vector of covariates entered as either strings or symbols (or a single covariate string or symbol),
     or, `nothing` (default).
-- `ref::Union{Dict{<:AbstractString, <:AbstractString}, Nothing} = nothing`
+- `factor::Union{T, Vector{T}} where T <: Union{AbstractString, Symbol, Nothing} = nothing`
+    The covariates that are categorical although their categories are coded as numbers (names as in `covariates`),
+    e.g. `factor = "education"`. Covariates that are strings or categorical arrays are always categorical. A categorical
+    covariate becomes one dummy variable for every category but one.
+- `ref::Union{Dict{<:AbstractString}, Nothing} = nothing`
     A dictionary specifying which category in a categorical variable should be used
-    as the reference (baseline) category. By default, the first category in sorted order.
+    as the reference (baseline) category. By default, the first category in sorted order (for a categorical
+    array, its first level).
 
 ## Control Regions
 - `notyet::Bool = false`
@@ -184,7 +190,8 @@ function didint_plot(
          treatment_times::Union{T, Vector{T}} where T <: Union{AbstractString, Number, Date, Nothing} = nothing,
          date_format::Union{AbstractString, Nothing} = nothing,
          covariates::Union{T, Vector{T}} where T <: Union{AbstractString, Symbol, Nothing} = nothing,
-         ref::Union{Dict{<:AbstractString, <:AbstractString}, Nothing} = nothing,
+         factor::Union{T, Vector{T}} where T <: Union{AbstractString, Symbol, Nothing} = nothing,
+         ref::Union{Dict{<:AbstractString}, Nothing} = nothing,
          ccc::Union{AbstractString, Vector{<:AbstractString}} = "all",
          plot_type::Union{AbstractString, Vector{<:AbstractString}} = "all",
          notyet::Bool = false,
@@ -257,6 +264,7 @@ function didint_plot(
     # Column names as strings, whether they were given as strings or symbols
     outcome, region, time, gvar = symbol_to_string(outcome, region, time, gvar)
     covariates = isnothing(covariates) ? covariates : string.(covariates)
+    factor = isnothing(factor) ? factor : string.(factor)
 
     # Treated regions and their treatment times, from gvar or from treated_regions and treatment_times
     needs_treated_regions = plot_types != ["conditional"]
@@ -337,8 +345,8 @@ function didint_plot(
     data_copy.time_dmG5fpM = data_copy.time_71X9yTx
     data_copy.time_71X9yTx = string.(data_copy.time_71X9yTx)
 
-    # Convert factor covariates into numeric dummy variable columns
-    data_copy, covariates_to_include = process_covariates(covariates, data_copy, ref)
+    # Convert categorical covariates into numeric dummy variable columns
+    data_copy, covariates_to_include, covariates = process_covariates(covariates, data_copy, ref, factor)
 
     # A Float64 outcome column makes the regressions faster than a Union{Number, Missing} one
     data_copy.outcome_71X9yTx = convert(Vector{Float64}, data_copy.outcome_71X9yTx)
@@ -413,7 +421,7 @@ function didint_plot(
         treatment_times, treatment_periods = treatment_times[keep], treatment_periods[keep]
     end
     specs = (outcome = outcome, plot_types = [type for type in PLOT_TYPES if wants(type)], ccc = needed_ccc,
-             covariates = isnothing(covariates) ? String[] : String.(covariates),
+             covariates = String.(covariates),
              treated_regions = has_treated_regions ? String.(treated_regions) : String[],
              treatment_times = String[date_label(date) for date in treatment_times],
              treatment_periods = treatment_periods,

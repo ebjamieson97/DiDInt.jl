@@ -194,9 +194,9 @@ end
         reversed = run(reverse(panel))
         @test reversed ≈ original atol = 1e-9
     end
-    _, names = DiDInt.process_covariates(["cat"], copy(panel), nothing)
+    _, names = DiDInt.process_covariates(["cat"], copy(panel), nothing, nothing)
     @test names == ["cat_e", "cat_m", "cat_w"]
-    _, names = DiDInt.process_covariates(["cat"], copy(panel), Dict("cat" => "m"))
+    _, names = DiDInt.process_covariates(["cat"], copy(panel), Dict("cat" => "m"), nothing)
     @test names == ["cat_a", "cat_e", "cat_w"]
 end
 
@@ -502,6 +502,61 @@ end
     empty = allowmissing(panel)
     empty.y .= missing
     @test_throws "No observations are left" input_didint(empty)
+end
+
+@testset "Categorical covariates: factor, order of the levels, blank text, a single category" begin
+    panel = copy(INTEGRATION_PANEL)
+    code = [mod(i * i + i ÷ 7, 4) for i in 1:nrow(panel)]
+    panel.code = [2, 10, 1, 3][1 .+ code]                        # sorted as numbers: 1, 2, 3, 10
+    panel.letter = ["b", "d", "a", "c"][1 .+ code]               # the same categories in the same order
+    panel.code_float, panel.flag, panel.flag_text = Float64.(panel.code), code .== 1, string.(code .== 1)
+    names_of(covariates, ref, factor) = DiDInt.process_covariates(covariates, copy(panel), ref, factor)[2]
+    @test names_of(["code"], nothing, ["code"]) == ["code_2", "code_3", "code_10"]
+    @test names_of(["code_float"], Dict("code_float" => 3), "code_float") == ["code_float_1", "code_float_2", "code_float_10"]
+    @test names_of(["flag"], nothing, ["flag"]) == ["flag_not_0"]
+    @test names_of(["code"], nothing, nothing) == ["code"]
+    for ccc in ["hom", "int", "add"]
+        run(data; kwargs...) = input_didint(data; ccc = ccc, agg = "rgt", kwargs...)
+        expected = run(panel; covariates = ["letter", "x1"])
+        @test isequal(run(panel; covariates = ["code", "x1"], factor = "code"), expected)
+        @test isequal(run(panel; covariates = [:code_float, :x1], factor = [:code_float]), expected)
+        @test isequal(run(panel; covariates = ["code", "x1"], factor = ["code"], ref = Dict("code" => "3")),
+                      run(panel; covariates = ["letter", "x1"], ref = Dict("letter" => "c")))
+        @test isequal(run(panel; covariates = "flag", factor = "flag"), run(panel; covariates = "flag_text"))
+    end
+    plotted(; kwargs...) = quiet_call(() -> didint_plot("y", "region", "year", panel; treated_regions = INTEGRATION_TREATED,
+                                                        treatment_times = INPUT_TIMES, kwargs...))
+    @test isequal(plotted(covariates = "code", factor = "code").integrated2, plotted(covariates = "letter").integrated2)
+    @test_throws "'factor' contains 'cod', which is not one of the 'covariates'" input_didint(panel; covariates = "code", factor = "cod")
+    @test_throws "Reference category '7' not found" input_didint(panel; covariates = "code", factor = "code", ref = Dict("code" => 7))
+
+    # The levels of a categorical array decide the order
+    panel.levels = DiDInt.CategoricalArrays.categorical(panel.letter; levels = ["c", "a", "d", "b", "unused"])
+    @test names_of(["levels"], nothing, nothing) == ["levels_a", "levels_d", "levels_b"]
+    panel.renamed = [Dict("c" => "p", "a" => "q", "d" => "r", "b" => "s")[letter] for letter in panel.letter]
+    @test isequal(input_didint(panel; covariates = "levels"), input_didint(panel; covariates = "renamed"))
+
+    # Blank text is missing, in strings and in categorical arrays; the user's data are not changed
+    without = allowmissing(panel)
+    without.letter[[3, 8]] .= missing
+    blank = allowmissing(panel)
+    blank.letter[[3, 8]] = ["", "  "]
+    blank.levels = DiDInt.CategoricalArrays.categorical(blank.letter)
+    expected = input_didint(without; covariates = "letter")
+    @test isequal(input_didint(blank; covariates = "letter"), expected)
+    @test isequal(input_didint(blank; covariates = "levels"), expected)
+    @test blank.letter[3] == "" && blank.levels[8] == "  "
+    call(data; kwargs...) = didint("y", "region", "year", data; treated_regions = INTEGRATION_TREATED, treatment_times = INPUT_TIMES, nperm = 5, seed = 1, kwargs...)
+    @test_logs (:warn, r"blank text in the 'letter' column") (:warn, r"missing values in the 'letter' column") match_mode = :any call(blank; covariates = "letter")
+
+    # A covariate with a single category is left out
+    panel.one, panel.number_one = fill("a", nrow(panel)), fill(1, nrow(panel))
+    @test_logs (:warn, r"only one category and are left out: one, number_one") match_mode = :any call(panel; covariates = ["one", "x1", "number_one"], factor = "number_one")
+    result = quiet_call(() -> call(panel; covariates = ["one", "x1"]))
+    @test result.specs.covariates == ["x1"]
+    @test isequal(DataFrame(result), DataFrame(quiet_call(() -> call(panel; covariates = "x1"))))
+    result = quiet_call(() -> call(panel; covariates = "one", ref = Dict("one" => "a")))
+    @test isempty(result.specs.covariates) && isequal(DataFrame(result), DataFrame(quiet_call(() -> call(panel))))
 end
 
 @testset "Edge case standard errors where a covariate fits a cell exactly" begin

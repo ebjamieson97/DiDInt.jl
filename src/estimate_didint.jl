@@ -51,7 +51,8 @@
            weighting::AbstractString = "both",
            combine_policies::Bool = false,
            policy_weighting::AbstractString = "equal",
-           ref::Union{Dict{<:AbstractString, <:AbstractString}, Nothing} = nothing,
+           factor::Union{T, Vector{T}} where T <: Union{AbstractString, Symbol, Nothing} = nothing,
+           ref::Union{Dict{<:AbstractString}, Nothing} = nothing,
            freq::Union{AbstractString, Nothing} = nothing,
            freq_multiplier::Number = 1,
            start_date::Union{AbstractString, Number, Date, Nothing} = nothing,
@@ -181,9 +182,14 @@ in `treatment_times`, and so on. A single treatment time applies to every treate
     Determine if pre-treatment periods from treated regions should be used as controls
     (`use_pre_controls` is an alias). It has no effect under common adoption, where no region is
     treated later than another.
-- `ref::Union{Dict{<:AbstractString, <:AbstractString}, Nothing} = nothing`
+- `factor::Union{T, Vector{T}} where T <: Union{AbstractString, Symbol, Nothing} = nothing`
+    The covariates that are categorical although their categories are coded as numbers (names as in `covariates`),
+    e.g. `factor = "education"`. Covariates that are strings or categorical arrays are always categorical. A categorical
+    covariate becomes one dummy variable for every category but one.
+- `ref::Union{Dict{<:AbstractString}, Nothing} = nothing`
     A dictionary specifying which category in a categorical variable should be used
-    as the reference (baseline) category. By default, the first category in sorted order.
+    as the reference (baseline) category. By default, the first category in sorted order (for a categorical
+    array, its first level).
 
 ## Date Processing & Period Grid Construction
 - `date_format::Union{AbstractString, Nothing} = nothing`
@@ -309,7 +315,8 @@ function didint(outcome::Union{AbstractString, Symbol},
                 weighting::AbstractString = "both",
                 combine_policies::Bool = false,
                 policy_weighting::AbstractString = "equal",
-                ref::Union{Dict{<:AbstractString, <:AbstractString}, Nothing} = nothing,
+                factor::Union{T, Vector{T}} where T <: Union{AbstractString, Symbol, Nothing} = nothing,
+                ref::Union{Dict{<:AbstractString}, Nothing} = nothing,
                 freq::Union{AbstractString, Nothing} = nothing,
                 freq_multiplier::Number = 1,
                 start_date::Union{AbstractString, Number, Date, Nothing} = nothing,
@@ -341,6 +348,7 @@ function didint(outcome::Union{AbstractString, Symbol},
     # Column names as strings, whether they were given as strings or symbols
     outcome, region, time, gvar = symbol_to_string(outcome, region, time, gvar)
     covariates = isnothing(covariates) ? covariates : string.(covariates)
+    factor = isnothing(factor) ? factor : string.(factor)
 
     # Treated regions and their treatment times, from gvar or from treated_regions and treatment_times
     treated_regions, treatment_times = gvar_or_treatment_times(gvar, treatment_times, treated_regions, data, region;
@@ -451,8 +459,8 @@ function didint(outcome::Union{AbstractString, Symbol},
     data_copy.time_dmG5fpM = data_copy.time_71X9yTx
     data_copy.time_71X9yTx = string.(data_copy.time_71X9yTx)
 
-    # Convert factor covariates into numeric dummy variable columns
-    data_copy, covariates_to_include = process_covariates(covariates, data_copy, ref)
+    # Convert categorical covariates into numeric dummy variable columns
+    data_copy, covariates_to_include, covariates = process_covariates(covariates, data_copy, ref, factor)
 
     # A Float64 outcome column makes the regressions faster than a Union{Number, Missing} one
     data_copy.outcome_71X9yTx = convert(Vector{Float64}, data_copy.outcome_71X9yTx)
@@ -581,7 +589,7 @@ function didint(outcome::Union{AbstractString, Symbol},
     if wrapper in ("stata", "r")
         return wrapper_check(results, wrapper)
     end
-    specs = (outcome = outcome, covariates = isnothing(covariates) ? String[] : String.(covariates),
+    specs = (outcome = outcome, covariates = String.(covariates),
              ccc = ccc, agg = agg, adoption = common_adoption ? "common" : "staggered", weighting = weighting,
              notyet = use_pre_controls, hc = hc, truejack = truejack, edgecase = edgecase,
              combine_policies = combine_policies, policy_weighting = policy_weighting,

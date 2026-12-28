@@ -93,6 +93,17 @@ results change. Staggered adoption results do not.
 - The documentation has a new section, "Estimation Under Common Adoption", on the
   "Under the Hood" page.
 
+### Categorical covariates
+
+- New argument `factor` in `didint()` and `didint_plot()`: the covariates that are
+  categorical although their categories are coded as numbers, e.g. `factor = "education"`.
+  Strings and categorical arrays are still categorical without it.
+- `ref` also takes numbers, e.g. `ref = Dict("education" => 2)`.
+- Blank text in a covariate is now treated as missing, with a warning. It used to be a
+  category.
+- A categorical covariate with a single category is now left out, with a warning. It used to
+  be an error.
+
 ### Bug fixes
 
 - A treatment time inside the last period no longer turns that whole period into a treated
@@ -101,8 +112,9 @@ results change. Staggered adoption results do not.
 - `didint_plot()` now drops the observations of regions treated at or before the first date,
   with a warning, as `didint()` does. They used to affect the covariate slopes.
   `specs.always_treated` is removed.
-- The categories of a categorical covariate are now sorted. The default reference category is
-  the first in sorted order, and the estimates no longer depend on the order of the rows.
+- The categories of a categorical covariate are now sorted (those of a categorical array by its
+  levels). The default reference category is the first one, and the estimates no longer depend
+  on the order of the rows.
 - The jackknife standard error of a policy's ATT is now `missing`, as documented, under every
   policy option if removing one region leaves that ATT undefined. Before, only `agg = "policy"`
   under staggered adoption did so.
