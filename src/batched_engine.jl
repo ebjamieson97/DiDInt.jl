@@ -10,7 +10,7 @@
 # per deleted region, once per permutation of the treatment assignment. Every estimate is  #
 # a weighted mean of ATT(r,t)'s, and for any assignment of treatment times to regions      #
 #   ATT(r,t) = Delta_{r,t} - sum_c v_c Delta_{c->r,t} / sum_c v_c                         #
-# (Karim & Webb 2025, eq. 48) is built from first-stage quantities that do not depend on  #
+# (Karim & Webb 2026, eq. 48) is built from first-stage quantities that do not depend on  #
 # the assignment: the lambdas, the slopes and the covariate means. The engine stores      #
 # those once, as (region x cell) matrices, and evaluates all assignments at once: one row  #
 # of the assignment matrix `L` per assignment, a few matrix products per (g,t) cell.      #
@@ -34,7 +34,7 @@ struct EngineData
     cohort::Vector{Int}               # period code of each cell's cohort g
     period::Vector{Int}               # period code of each cell's period t
     Dlambda::Matrix{Float64}          # intercept differences lambda_{r,t} - lambda_{r,g1}
-    Dint::Matrix{Float64}             # a region's own integrated long difference (Karim & Webb 2025, eq. 46)
+    Dint::Matrix{Float64}             # a region's own integrated long difference (Karim & Webb 2026, eq. 46)
     DGamma::Vector{Matrix{Float64}}   # per cell, R x p: slope differences gamma_{r,t} - gamma_{r,g1}
     Xb::Vector{Matrix{Float64}}       # per cell, R x p: covariate means xbar_{r,t}
     V::Matrix{Float64}                # weight v of a region's long difference as a control
@@ -227,7 +227,7 @@ function engine_cell(engine::EngineData, k::Int, L::AbstractMatrix{Int}, active:
     # use_pre_controls, the regions not yet treated at t. The control
     # mean for a treated region r is a + bb' xbar_{r,t}: a is the weighted mean of the controls'
     # intercept differences, bb that of their slope differences, so integrating over r's
-    # covariates (Karim & Webb 2025, eq. 47) costs one more matrix product. `active` switches
+    # covariates (Karim & Webb 2026, eq. 47) costs one more matrix product. `active` switches
     # regions off as treated regions and as controls (the jackknife deletions).
     # Returns Tm, which marks the (assignment, region) pairs that have an ATT(r,t), and the
     # ATT(r,t)'s, set to 0 where Tm is false.

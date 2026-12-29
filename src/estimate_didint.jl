@@ -14,7 +14,7 @@
 # stage under common adoption, a single regression, is in common_adoption.jl.             #
 #                                                                                         #
 # Papers referred to in the comments:                                                     #
-#   Karim & Webb (2025), "Good Controls Gone Bad: Difference-in-Differences with          #
+#   Karim & Webb (2026), "Good Controls Gone Bad: Difference-in-Differences with          #
 #       Covariates" (the DID-INT paper; equation numbers are from this paper)             #
 #   Karim, Webb, Austin & Strumpf (2026), "Difference-in-Differences with Unpoolable      #
 #       Data" (the UN-DID paper)                                                          #
@@ -72,7 +72,7 @@ while accounting for covariates that may vary by region, time, or by both region
 
 # Details
 Under staggered adoption (treated regions with different treatment times) the estimator of
-Karim & Webb (2025) is computed in five steps:
+Karim & Webb (2026) is computed in five steps:
 
 1. First stage: a covariate-adjusted mean of the outcome, `λ(r,t)`, is estimated for every region `r`
    and period `t`, with the covariate effects restricted as the `ccc` argument specifies.
@@ -92,7 +92,7 @@ first-stage estimates of every region and period are regressed on region effects
 the treatment indicator, and the coefficient of the treatment indicator is the ATT. It compares the
 periods from treatment on with all the pre-treatment periods, instead of with the period just before
 treatment. Under `ccc = "int"` with covariates the regression uses each cell's fitted outcome at
-covariate means of the treated regions, which keeps the integration of Karim & Webb (2025). There are
+covariate means of the treated regions, which keeps the integration of Karim & Webb (2026). There are
 no ATT(r,t)'s and no sub-aggregate ATTs: the result is the aggregate ATT or, with a policy aggregation,
 the ATT of each policy, from one such regression per policy on that policy's treated regions and the controls.
 
@@ -135,7 +135,7 @@ in `treatment_times`, and so on. A single treatment time applies to every treate
 - `ccc::AbstractString = "int"`
     Specify which version of DID-INT should be used.
     Options are: `"hom"`, `"time"`, `"region"`, "`add`", and `"int"`.
-    The long differences are the integrated ones of Karim & Webb (2025, eqs. 46-47): the change in a region's
+    The long differences are the integrated ones of Karim & Webb (2026, eqs. 46-47): the change in a region's
     covariate slopes is evaluated at the treated region's covariate means. That covariate term cancels
     in every ATT(r,t) except under `"int"`, so only `"int"` estimates with covariates depend on it.
 - `agg::AbstractString = "cohort"`
@@ -293,7 +293,7 @@ a policy aggregation is used. The wide table then has a single row with `agg_att
 `period`, `start_date` and `end_date`; with a policy aggregation it has the columns of `agg = "policy"`, one row per policy.
 
 # Citations
-- Karim & Webb (2025). "Good Controls Gone Bad: Difference-in-Differences with Covariates". https://arxiv.org/abs/2412.14447
+- Karim & Webb (2026). "Good Controls Gone Bad: Difference-in-Differences with Covariates". https://arxiv.org/abs/2412.14447
 - Karim, Webb, Austin & Strumpf (2026). "Difference-in-Differences with Unpoolable Data". https://arxiv.org/abs/2403.15910
 - MacKinnon & Webb (2020). "Randomization inference for difference-in-differences with few treated clusters". https://doi.org/10.1016/j.jeconom.2020.04.024
 - Racine & MacKinnon (2007). "Inference via kernel smoothing of bootstrap P values". https://doi.org/10.1016/j.csda.2006.11.013
@@ -496,7 +496,7 @@ function didint(outcome::Union{AbstractString, Symbol},
 
     #--------------------------------------------------------------------------------------
     # Step 3: First stage. lambda_{r,t}, the covariate-adjusted mean outcome of each region
-    # and period (Karim & Webb 2025, eq. 45)
+    # and period (Karim & Webb 2026, eq. 45)
     #--------------------------------------------------------------------------------------
 
     lambda_df, vcov_lambda, covariate_fit = first_stage(data_copy, ccc, covariates_to_include, hc, edgecase,
@@ -526,7 +526,7 @@ function didint(outcome::Union{AbstractString, Symbol},
 
     else
 
-    # Integrated long differences (Karim & Webb 2025, eqs. 46-47) add a covariate term to each
+    # Integrated long differences (Karim & Webb 2026, eqs. 46-47) add a covariate term to each
     # long difference. It cancels in ATT(r,t) for every ccc except "int": it is zero for "hom"
     # and "region", and for "time" and "add" the treated region and its controls carry the same
     # time slopes at the same covariate means. So it is only applied under "int" with covariates.
@@ -549,7 +549,7 @@ function didint(outcome::Union{AbstractString, Symbol},
     randomize = check_prior_to_ri(diff_df, ri_diff_df, has_base_period)
 
     #--------------------------------------------------------------------------------------
-    # Step 5: ATT(r,t) for every treated region and post-treatment period (Karim & Webb 2025,
+    # Step 5: ATT(r,t) for every treated region and post-treatment period (Karim & Webb 2026,
     # eq. 48), then the sub-aggregates of the chosen agg and the aggregate ATT, all weighted
     # means of ATT(r,t)'s (eq. 49)
     #--------------------------------------------------------------------------------------
@@ -619,7 +619,7 @@ end
 # Section 2: Long differences                                                             #
 #                                                                                         #
 # A long difference is the change in a region's lambda between a period t and g1, the      #
-# period just before a cohort's treatment time g (Karim & Webb 2025, eq. 46). Each        #
+# period just before a cohort's treatment time g (Karim & Webb 2026, eq. 46). Each        #
 # (t, g1) pair is a "cell" of cohort g. The treated regions of cohort g and their          #
 # controls each have one long difference per cell.                                        #
 ###########################################################################################
@@ -786,7 +786,7 @@ end
 # Section 3: ATT(r,t), sub-aggregates and the aggregate ATT                               #
 #                                                                                         #
 # ATT(r,t) is estimated for every treated region r and post-treatment period t (Karim &    #
-# Webb 2025, eq. 48). Every sub-aggregate is a weighted mean of ATT(r,t)'s and the        #
+# Webb 2026, eq. 48). Every sub-aggregate is a weighted mean of ATT(r,t)'s and the        #
 # aggregate ATT a weighted mean of sub-aggregates (eq. 49; Callaway & Sant'Anna 2021),    #
 # so no regression ever pools long differences from different cells.                      #
 ###########################################################################################
@@ -882,7 +882,7 @@ end
 
 function slope_change_term(fit::CovariateFit, source_region, t, g1, target_region)
 
-    # Covariate term of an integrated long difference (Karim & Webb 2025, eqs. 46-47):
+    # Covariate term of an integrated long difference (Karim & Webb 2026, eqs. 46-47):
     # (gamma_{source,t} - gamma_{source,g1})' xbar_{target,t}, the change in the source region's
     # slopes evaluated at the target (treated) region's period-t covariate means. Because f(X) is
     # linear, integrating over the target's covariate distribution reduces to its mean.
@@ -898,7 +898,7 @@ function dropped_covariate_effects(fit::CovariateFit, diff_df::DataFrame)
     # fit. Its fitted value at covariate values x, ybar_k + gamma_k' (x - xbar_k), is the same
     # for all of those slopes if and only if n' (x - xbar_k) = 0 for every such n.
     # In ATT(r,t) the cells (r,g1), (c,t) and (c,g1) of the treated region r and of each of its
-    # controls c are evaluated at x = xbar_{r,t} (Karim & Webb 2025, eqs. 46-47). The treated
+    # controls c are evaluated at x = xbar_{r,t} (Karim & Webb 2026, eqs. 46-47). The treated
     # cell (r,t) is evaluated at its own means and is never affected.
     # The condition is tested with a relative tolerance: |n' (xbar_{r,t} - xbar_k)| must not
     # exceed IDENTIFICATION_RTOL times sum_i |n_i| scale_i, where scale_i is the root mean
@@ -1081,7 +1081,7 @@ function build_att_rt(diff_df::DataFrame, weighting::AbstractString, hc::Abstrac
 
     # The ATT(r,t) table: one row per treated region r and post-treatment period t, with
     #   ATT(r,t) = long difference of r - weighted mean of the long differences of its controls
-    # (Karim & Webb 2025, eq. 48). It is computed as the treat coefficient of the weighted
+    # (Karim & Webb 2026, eq. 48). It is computed as the treat coefficient of the weighted
     # regression of the long differences on [1, treat], using r's long difference and those of
     # the controls in the same (t, g1) cell, which also gives its HC standard error.
     # With `integration`, every long difference in the regression gains its covariate term
@@ -1439,7 +1439,7 @@ end
 function edge_case_se_integrated(fit::CovariateFit, treated, control, t, g1)
 
     # Edge-case SE of an integrated ATT(r,t) with a single control under ccc = "int" with
-    # covariates, where the covariate terms of the long differences (Karim & Webb 2025,
+    # covariates, where the covariate terms of the long differences (Karim & Webb 2026,
     # eqs. 46-47) do not cancel. With xbar = xbar_{r,t}, the covariate means of the treated
     # cell, ATT(r,t) combines the fitted values of four cells' regressions at xbar:
     #   ATT(r,t) = (lambda_{r,t} + gamma_{r,t}' xbar) - (lambda_{r,g1} + gamma_{r,g1}' xbar)
@@ -1477,7 +1477,7 @@ function jackknife_procedure(results::DataFrame, att_rt::DataFrame, diff_df::Dat
                              policy = default_policy_options(treated_regions))
 
     # Delete-one-region (cluster) jackknife: the CV3J variance estimator, centered at the mean
-    # of the delete-one estimates (MacKinnon, Nielsen & Webb 2023; Karim & Webb 2025, eq. 87).
+    # of the delete-one estimates (MacKinnon, Nielsen & Webb 2023; Karim & Webb 2026, eq. 87).
     # Each region is deleted as a treated
     # region and as a control, and the same weighted means are recomputed, at every level of the
     # output: the sub-aggregates, the aggregate ATT or each policy's ATT, and the pooled ATT.
@@ -1606,7 +1606,7 @@ function jackknife_se_pval(estimates::AbstractVector, full_sample::Real)
 
     # Jackknife SE sqrt((n-1)/n * sum_h (theta_h - theta_bar)^2) over the n delete-one estimates
     # theta_h, centered at their mean theta_bar (the CV3J estimator of MacKinnon, Nielsen & Webb
-    # 2023; Karim & Webb 2025, eq. 87), and the two-sided p-value of the full-sample estimate
+    # 2023; Karim & Webb 2026, eq. 87), and the two-sided p-value of the full-sample estimate
     # from a t(n-1) distribution
     n = length(estimates)
     se = n >= 2 ? sqrt(sum((estimates .- mean(estimates)).^2) * ((n - 1) / n)) : missing
@@ -1679,7 +1679,7 @@ function randomization_inference(results::DataFrame, att_rt::DataFrame, long_dif
     # PART THREE: COMPUTE P-VALS BASED ON THE PLACEBO ESTIMATES
     # The kernel-smoothed p-value when fewer than ri_kernel_cutoff permutations were used,
     # whether they are all the permutations that exist or a sample of them; otherwise the
-    # ordinary p-value (Karim & Webb 2025, Section 11.6). With a single permutation there is
+    # ordinary p-value (Karim & Webb 2026, Section 11.6). With a single permutation there is
     # nothing to smooth.
     use_kernel = 2 <= nperm < ri_kernel_cutoff
     pvalue(placebos, observed) = use_kernel ? ri_pvalue_kernel(placebos, observed) : ri_pvalue(placebos, observed)

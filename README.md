@@ -10,7 +10,7 @@ Integrated difference-in-differences!
 - `didint()`, which is used for estimating the average effect of treatment on the treated (ATT) while accounting for various violations of the common causal covariates (CCC) assumption
 - `didint_plot()`, which prepares and draws parallel trends plots that help determine which CCC violation should be accounted for when using `didint()`, as well as event study plots. The plots are drawn with [Makie](https://docs.makie.org); the data behind them are returned as well, for use with any other plotting package.
 
-To learn more about the common causal covariates assumption and integrated difference-in-differences please see [Karim & Webb (2025)](https://arxiv.org/abs/2412.14447).
+To learn more about the common causal covariates assumption and integrated difference-in-differences please see [Karim & Webb (2026)](https://arxiv.org/abs/2412.14447).
 
 A Stata wrapper for this package is available here: **[didintjl](https://github.com/ebjamieson97/didintjl)**.
 
@@ -206,5 +206,5 @@ plot(plot_data; plot_type = "integrated2")
 There are more options: selecting treated regions and `ccc` options, one panel per treated region for the conditional parallel trends, each control region instead of their average, equal weights, and not-yet-treated regions as controls. They are shown on the [Plotting Examples](https://ebjamieson97.github.io/DiDInt.jl/stable/plotting/) page of the documentation.
 
 ## Citations
-- Karim & Webb (2025). ["Good Controls Gone Bad: Difference-in-Differences with Covariates".](https://arxiv.org/abs/2412.14447)
+- Karim & Webb (2026). ["Good Controls Gone Bad: Difference-in-Differences with Covariates".](https://arxiv.org/abs/2412.14447)
 - MacKinnon & Webb (2020). ["Randomization inference for difference-in-differences with few treated clusters".](https://doi.org/10.1016/j.jeconom.2020.04.024)

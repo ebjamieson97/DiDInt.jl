@@ -62,7 +62,7 @@ results change. Staggered adoption results do not.
   the mean of the pre-treatment periods.
 - Under `ccc = "int"` with covariates the regression uses each region-period cell's
   fitted outcome at covariate means of the treated regions after treatment, which keeps
-  the integration of Karim & Webb (2025, eqs. 46-47). Every other `ccc` option uses the
+  the integration of Karim & Webb (2026, eqs. 46-47). Every other `ccc` option uses the
   first-stage estimates themselves, as the covariate term would be absorbed by the region
   and period effects.
 - Only the aggregate ATT is reported. There are no ATT(r,t)'s and no sub-aggregate ATTs:
@@ -214,14 +214,14 @@ results change. Staggered adoption results do not.
 ### Jackknife standard errors
 
 - Jackknife standard errors are now centered at the mean of the delete-one estimates
-  (the CV3J estimator; Karim & Webb 2025, eq. 87) instead of at the full-sample estimate
+  (the CV3J estimator; Karim & Webb 2026, eq. 87) instead of at the full-sample estimate
   (CV3) as in 0.10.1. They are never larger than before, and all jackknife standard
   errors and p-values change.
 
 ### Randomization inference p-values
 
 - The p-values are kernel-smoothed when fewer than `ri_kernel_cutoff` permutations are
-  used (default 99), as in Karim & Webb (2025). In 0.10.1 they were smoothed when
+  used (default 99), as in Karim & Webb (2026). In 0.10.1 they were smoothed when
   `ri_kernel_cutoff` or fewer were used, so results change only when exactly 99
   permutations are used (or exactly the value given).
 
@@ -234,7 +234,7 @@ results change. Staggered adoption results do not.
     `"int"`;
   - `conditional2`: for each treated state, the change in `lambda` of that state and of its
     control states since the period before its treatment (`delta`);
-  - `integrated`: the data of the integrated parallel trends plot of Karim & Webb (2025,
+  - `integrated`: the data of the integrated parallel trends plot of Karim & Webb (2026,
     eqs. 36-38) under `ccc = "int"`: for each treated state (`treated_state_covars`), the
     change from one period to the next (`delta`) in the predicted outcome of that state and
     of its control states (`state`), all evaluated at that treated state's covariate means;
@@ -440,7 +440,7 @@ site describes the current procedure in detail.
   its sub-aggregate by the treated state's observations in that period. `"population"`
   gives the previous weighting (the observations of that period and of the period before
   treatment).
-- **Integrated long differences** (Karim & Webb 2025, eqs. 46-47). Under `ccc = "int"`
+- **Integrated long differences** (Karim & Webb 2026, eqs. 46-47). Under `ccc = "int"`
   with covariates, long differences are evaluated at the treated state's covariate means,
   which changes the estimates. Estimates under the other `ccc` options, and without
   covariates, are unaffected.

@@ -43,7 +43,7 @@ CairoMakie is loaded.
 
 # Details
 `didint_plot()` prepares the data for five kinds of plots (the `plot_type` argument), all from the first-stage
-estimates `λ(r,t)` of Karim & Webb (2025, eq. 45), the mean of the outcome for each region and period, adjusted for
+estimates `λ(r,t)` of Karim & Webb (2026, eq. 45), the mean of the outcome for each region and period, adjusted for
 covariates as each `ccc` option specifies and estimated on all regions as in `didint()`:
 
 - `"conditional"`: conditional parallel trends, the `λ(r,t)` of every region and period under every `ccc` option
@@ -51,7 +51,7 @@ covariates as each `ccc` option specifies and estimated on all regions as in `di
 - `"conditional2"`: for each treated region, the change in `λ` of that region and of its control regions since the
   period before the treated region's treatment (the pre-treatment period). These are the differences from which
   `didint()` computes its estimates under staggered adoption.
-- `"integrated"`: integrated parallel trends (`ccc = "int"`), the diagnostic of Karim & Webb (2025, eqs. 36-38). The
+- `"integrated"`: integrated parallel trends (`ccc = "int"`), the diagnostic of Karim & Webb (2026, eqs. 36-38). The
   outcome is regressed on the covariates separately in every region-period cell. For each treated region, the change
   from one period to the next in the predicted outcome is computed for that region and for its control regions, all
   evaluated at the treated region's covariate means in the later period.
@@ -178,7 +178,7 @@ date of a period and `period` its number, counted from 0.
   (`ci_lower`, `ci_upper`) and the number of treated regions behind it (`ngroup`).
 
 # Citations
-- Karim & Webb (2025). "Good Controls Gone Bad: Difference-in-Differences with Covariates". https://arxiv.org/abs/2412.14447
+- Karim & Webb (2026). "Good Controls Gone Bad: Difference-in-Differences with Covariates". https://arxiv.org/abs/2412.14447
 
 """
 function didint_plot(
@@ -371,7 +371,7 @@ function didint_plot(
 
     #--------------------------------------------------------------------------------------
     # Step 3: First stage for each ccc option: lambda_{r,t}, the covariate-adjusted mean
-    # outcome of each region and period (Karim & Webb 2025, eq. 45), estimated on all regions
+    # outcome of each region and period (Karim & Webb 2026, eq. 45), estimated on all regions
     # as in didint()
     #--------------------------------------------------------------------------------------
 
@@ -490,7 +490,7 @@ end
 function conditional_trends_data(lambda_df, n_obs, time_to_index, date_label)
 
     # The conditional parallel trends data: the lambda of every region and period under every
-    # ccc option other than "int" (Karim & Webb 2025, eq. 45), with the number of observations
+    # ccc option other than "int" (Karim & Webb 2026, eq. 45), with the number of observations
     # of the region in that period and the period number (from 0)
     regions = String.(lambda_df.region)
     return DataFrame(region = regions, time = String[date_label(t) for t in lambda_df.time],
@@ -542,7 +542,7 @@ end
 function integrated_trends_data(lambda_df, fit::CovariateFit, n_obs, treated_regions, treatment_times, controls_of, time_to_index,
                                 date_label)
 
-    # The data of the integrated parallel trends plot of Karim & Webb (2025, eqs. 36-38).
+    # The data of the integrated parallel trends plot of Karim & Webb (2026, eqs. 36-38).
     # `lambda_df` and `fit` hold the intercept lambda_{j,t}, the covariate slopes gamma_{j,t} and
     # the covariate means xbar_{j,t} from the regression of the outcome on the covariates in
     # every region-period cell (eq. 36; the first stage under ccc = "int").
@@ -581,7 +581,7 @@ end
 function integrated_long_differences(lambda_df, fit::CovariateFit, n_obs, treated_regions, treatment_times, controls_of,
                                      time_to_index, date_label)
 
-    # The integrated long differences of didint() under ccc = "int" (Karim & Webb 2025, eqs.
+    # The integrated long differences of didint() under ccc = "int" (Karim & Webb 2026, eqs.
     # 46-47), for every period instead of the treated periods only. For every treated region r,
     # with g - 1 the period before its treatment, and every other period t:
     #   delta_{j -> r,t} = (lambda_{j,t} + gamma_{j,t}' xbar_{r,t}) - (lambda_{j,g-1} + gamma_{j,g-1}' xbar_{r,t})

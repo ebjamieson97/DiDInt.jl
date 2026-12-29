@@ -273,7 +273,7 @@ covariate means.
 
 ### Changes since the previous period
 
-`plot_type = "integrated"` draws the plot of Karim & Webb (2025): the change in the
+`plot_type = "integrated"` draws the plot of Karim & Webb (2026): the change in the
 treated region's predicted outcome since the previous period (the `delta` column of
 `plot_data.integrated`) next to the average change of its control regions. If the two lines
 stay close to each other in the periods before the dashed line, integrated parallel trends

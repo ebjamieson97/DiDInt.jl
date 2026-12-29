@@ -23,7 +23,7 @@
 # Papers referred to in the comments:                                                     #
 #   Karim, Webb, Austin & Strumpf (2026), "Difference-in-Differences with Unpoolable      #
 #       Data" (the UN-DID paper)                                                          #
-#   Karim & Webb (2025), "Good Controls Gone Bad: Difference-in-Differences with          #
+#   Karim & Webb (2026), "Good Controls Gone Bad: Difference-in-Differences with          #
 #       Covariates" (the DID-INT paper)                                                   #
 ###########################################################################################
 
@@ -319,7 +319,7 @@ function second_stage_outcomes(cells::CommonAdoptionCells, treated::AbstractVect
     # Under ccc = "int" with covariates it is the cell's fitted outcome
     #   mu_{j,t}(x) = lambda_{j,t} + gamma_{j,t}' x
     # at covariate means of the treated regions after treatment, so that every comparison is
-    # made for the population of the treated regions (Karim & Webb 2025, eqs. 46-47):
+    # made for the population of the treated regions (Karim & Webb 2026, eqs. 46-47):
     #   treated region r, t >= g:   x = xbar_{r,t}, which gives the cell's mean outcome
     #   treated region r, t <  g:   x = the average of xbar_{r,t'} over r's periods t' >= g
     #   control region,   t >= g:   x = the average of xbar_{r,t} over the treated regions r

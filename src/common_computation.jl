@@ -6,7 +6,7 @@
 #   Section 3: The first stage: lambda_{r,t} for every region and period                   #
 #   Section 4: The first stage with covariances, for edge-case standard errors            #
 #                                                                                         #
-# The first stage of DID-INT (Karim & Webb 2025, eq. 45) is the regression                #
+# The first stage of DID-INT (Karim & Webb 2026, eq. 45) is the regression                #
 #   Y_i = sum_{r,t} lambda_{r,t} I(r,t) + f(X_i) + e_i,                                   #
 # where I(r,t) marks the observations of region r in period t (a "cell") and f(X) is       #
 # linear in the covariates with slopes that are common to all cells ("hom"), vary by      #
@@ -81,7 +81,7 @@ end
 # First-stage estimates other than the cell intercepts lambda, keyed by cell (region, period).
 # `slopes` holds the covariate slopes gamma_{r,t} implied by the ccc, in the order of
 # `covariates` (0 for a covariate dropped in that cell), and `xbar` the cell's covariate
-# means; the integrated long differences need both (Karim & Webb 2025, eqs. 46-47). For the
+# means; the integrated long differences need both (Karim & Webb 2026, eqs. 46-47). For the
 # cells of an edge case under ccc = "int", `cell_vcov` holds the HC covariance of (lambda,
 # gamma) from the cell's regression, which edge_case_se_integrated needs.
 # The last two fields describe what the data leave undetermined. Under ccc = "int",
@@ -130,7 +130,7 @@ function first_stage(data_working, ccc, covariates_to_include, hc, edgecase;
                      time_to_index = nothing, treatment_times = nothing, match_to_these_dates = nothing,
                      treated_regions = nothing, use_pre_controls = nothing, common_adoption = false, warn = true)
 
-    # Estimate lambda_{r,t} for every cell under the chosen ccc (Karim & Webb 2025, eq. 45).
+    # Estimate lambda_{r,t} for every cell under the chosen ccc (Karim & Webb 2026, eq. 45).
     # Returns
     #   lambda_df    one row per cell: region, time, lambda, lambda_index, ccc
     #   vcov_lambda  the covariance matrix of the lambdas, indexed by lambda_index. It is only

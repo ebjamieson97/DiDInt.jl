@@ -484,7 +484,7 @@ end
 
 function conditional_layout(plot::DiDIntPlot, treated, ccc)
 
-    # One panel per ccc option, with the lambdas of every region as a line (Karim & Webb 2025,
+    # One panel per ccc option, with the lambdas of every region as a line (Karim & Webb 2026,
     # eq. 45). The selected treated regions are each in their own colour and the regions that
     # are never treated are drawn as control regions; treated regions that are not selected, and
     # regions treated throughout, are left out. When the treated regions are not known, every
@@ -645,7 +645,7 @@ function changes_layout(plot::DiDIntPlot, plot_type, treated, ccc, controls, wei
     #                   the ccc options other than "int"; with several options, one panel per
     #                   treated region and option, a row of panels per treated region
     #   "integrated":   the change in the predicted outcome since the previous period, at the
-    #                   covariate means of r (Karim & Webb 2025, eqs. 36-38)
+    #                   covariate means of r (Karim & Webb 2026, eqs. 36-38)
     #   "integrated2":  the same since the period before the treatment of r
     # In the two plots of changes since the period before treatment, the change is zero in
     # that period for every region, and the treated region's change minus the average of its
