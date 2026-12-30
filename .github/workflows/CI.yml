@@ -22,11 +22,12 @@ jobs:
           - '1'  # Latest stable
         os:
           - ubuntu-latest
-        include:
-         # - os: windows-latest
-         #   version: '1'
-          - os: macOS-latest
-            version: '1'
+        # Not run (when no macOS runner is available, the whole run fails)
+        # include:
+        #   - os: windows-latest
+        #     version: '1'
+        #   - os: macOS-latest
+        #     version: '1'
 
     steps:
       - uses: actions/checkout@v7
